@@ -121,6 +121,35 @@ namespace SupermarketAPI.Controllers.Auth
             });
         }
 
+        [HttpGet("api/v1/users")]
+        [Authorize]
+        public async Task<IActionResult> GetUsers([FromQuery] string? role = null)
+        {
+            var query = _context.Users.Where(u => u.Status == true);
+
+            if (!string.IsNullOrWhiteSpace(role))
+            {
+                query = query.Where(u => u.Role.ToLower() == role.Trim().ToLower());
+            }
+
+            var users = await query
+                .Select(u => new
+                {
+                    userId = u.UserId,
+                    fullName = u.FullName,
+                    role = u.Role,
+                    phone_Email = u.Phone_Email,
+                  
+                    status = u.Status
+                })
+                .ToListAsync();
+
+            return Ok(new
+            {
+                success = true,
+                data = users
+            });
+        }
         private string GenerateJwtToken(Models.Auth.User user)
         {
             var jwtSettings = _configuration.GetSection("JwtSettings");

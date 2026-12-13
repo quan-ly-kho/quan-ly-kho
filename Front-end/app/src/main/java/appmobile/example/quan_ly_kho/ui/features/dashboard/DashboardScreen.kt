@@ -53,7 +53,8 @@ fun DashboardScreen(
     userRole: String,
     jwtToken: String,
     onUnauthorizedAccess: () -> Unit = {},
-    onNavigateTab: (String) -> Unit = {}
+    onNavigateTab: (String) -> Unit = {},
+    onNavigateStocktake: () -> Unit = {}
 ) {
     val normalizedRole = userRole.trim().lowercase()
 
@@ -142,12 +143,14 @@ fun DashboardScreen(
             "admin" -> AdminDashboardContent(
                 jwtToken = jwtToken,
                 onUnauthorizedAccess = onUnauthorizedAccess,
-                onNavigateTab = onNavigateTab
+                onNavigateTab = onNavigateTab,
+                onNavigateStocktake = onNavigateStocktake
             )
 
             "manager" -> ManagerDashboardContent(
                 onUnauthorizedAccess = onUnauthorizedAccess,
-                onNavigateTab = onNavigateTab
+                onNavigateTab = onNavigateTab,
+                onNavigateStocktake = onNavigateStocktake
             )
 
             "staff" -> StaffDashboardContent(
@@ -340,7 +343,8 @@ private fun DashboardSectionTitle(
 private fun AdminDashboardContent(
     jwtToken: String,
     onUnauthorizedAccess: () -> Unit = {},
-    onNavigateTab: (String) -> Unit = {}
+    onNavigateTab: (String) -> Unit = {},
+    onNavigateStocktake: () -> Unit = {}
 ) {
     val dashboardViewModel: DashboardViewModel = viewModel()
 
@@ -396,7 +400,7 @@ private fun AdminDashboardContent(
                 DashboardFunctionItem("✔", "Duyệt phiếu", isEnabled = true, onClick = { onNavigateTab("transactions") }),
                 DashboardFunctionItem("▥", "Xem báo cáo", isEnabled = true, onClick = { }),
                 DashboardFunctionItem("⇄", "Nhập/Xuất", isEnabled = true, onClick = { onNavigateTab("transactions") }),
-                DashboardFunctionItem("▤", "Kiểm kho", isEnabled = true, onClick = { }),
+                DashboardFunctionItem("▤", "Kiểm kho", isEnabled = true, onClick = onNavigateStocktake),
                 DashboardFunctionItem("◇", "Sản phẩm", isEnabled = true, onClick = { onNavigateTab("products") }),
                 DashboardFunctionItem("♙", "Tài khoản", isEnabled = true, onClick = { })
             ),
@@ -857,7 +861,8 @@ private fun AdminDashboardContent(
 @Composable
 private fun ManagerDashboardContent(
     onUnauthorizedAccess: () -> Unit = {},
-    onNavigateTab: (String) -> Unit = {}
+    onNavigateTab: (String) -> Unit = {},
+    onNavigateStocktake: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -881,7 +886,7 @@ private fun ManagerDashboardContent(
                 DashboardFunctionItem("◇", "Sản phẩm", isEnabled = true, onClick = { onNavigateTab("products") }),
                 DashboardFunctionItem("⌕", "Quét mã vạch", isEnabled = true, onClick = { }),
                 DashboardFunctionItem("⇩", "Nhập kho", isEnabled = true, onClick = { onNavigateTab("transactions") }),
-                DashboardFunctionItem("▤", "Kiểm kho", isEnabled = true, onClick = { }),
+                DashboardFunctionItem("▤", "Kiểm kho", isEnabled = true, onClick = onNavigateStocktake),
                 DashboardFunctionItem("✔", "Duyệt phiếu", isEnabled = false, onClick = { }),
                 DashboardFunctionItem("▥", "Xem báo cáo", isEnabled = false, onClick = { })
             ),

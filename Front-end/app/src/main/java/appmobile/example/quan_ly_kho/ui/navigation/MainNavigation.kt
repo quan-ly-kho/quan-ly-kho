@@ -26,6 +26,16 @@ import appmobile.example.quan_ly_kho.ui.features.product.ProductListScreen
 import appmobile.example.quan_ly_kho.ui.features.receipt.CreateOutboundReceiptScreen
 import appmobile.example.quan_ly_kho.ui.features.receipt.CreateOutboundReceiptViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
+import appmobile.example.quan_ly_kho.ui.features.stocktake.CreateStocktakeScreen
+import appmobile.example.quan_ly_kho.ui.features.stocktake.StocktakeListScreen
+import appmobile.example.quan_ly_kho.ui.features.stocktake.StocktakeViewModel
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import appmobile.example.quan_ly_kho.data.model.product.ProductResponse
+import appmobile.example.quan_ly_kho.ui.features.stocktake.StocktakeCountScreen
+
 private data class BottomNavItem(
     val key: String,
     val title: String,
@@ -38,12 +48,12 @@ private val navigationItems = listOf(
     BottomNavItem("transactions", "Giao dịch", "⇄"),
     BottomNavItem("settings", "Cài đặt", "⚙")
 )
+
 @Composable
 fun MainNavigation(
     userName: String,
     userRole: String,
     jwtToken: String,
-
     selectedTab: String = "home",
     onTabSelected: (String) -> Unit = {},
     onAddProductClick: () -> Unit = {},
@@ -68,7 +78,9 @@ fun MainNavigation(
             )
         )
     }
-
+    val stocktakeViewModel: StocktakeViewModel = viewModel()
+    // Trong MainNavigation.kt
+    val canCreateStocktake = userRole.equals("Admin", ignoreCase = true)
     if (selectedProductId != null) {
         ProductDetailScreen(
             productId = selectedProductId!!,
@@ -164,7 +176,12 @@ fun MainNavigation(
                             userRole = userRole,
                             jwtToken = jwtToken,
                             onUnauthorizedAccess = onUnauthorizedAccess,
-                            onNavigateTab = onTabSelected
+                            onNavigateTab = onTabSelected,
+                            onNavigateStocktake = {
+                                // Nếu app chuyển màn bằng selectedTab / onTabSelected:
+                                onTabSelected("stocktake")
+                                // Hoặc nếu dùng NavController thì gọi navController.navigate("stocktake_list")
+                            }
                         )
                     }
 
@@ -206,6 +223,38 @@ fun MainNavigation(
                             userName = userName,
                             userRole = userRole,
                             onLogout = onLogout
+                        )
+                    }
+                    "stocktake" -> {
+                        LaunchedEffect(Unit) {
+                            stocktakeViewModel.fetchSessions()
+                        }
+                        StocktakeListScreen(
+                            viewModel = stocktakeViewModel,
+                            canCreateStocktake = canCreateStocktake,
+                            onBackClick = { onTabSelected("home") },
+                            onCreateClick = {
+                                stocktakeViewModel.openCreateForm()
+                                onTabSelected("create_stocktake")
+                            },
+                            onSessionClick = { session ->
+                                stocktakeViewModel.loadSessionDetails(session.sessionId)
+                                onTabSelected("stocktake_count")
+                            }
+                        )
+                    }
+
+                    "create_stocktake" -> {
+                        CreateStocktakeScreen(
+                            viewModel = stocktakeViewModel,
+                            onBackClick = { onTabSelected("stocktake") }
+                        )
+                    }
+
+                    "stocktake_count" -> {
+                        StocktakeCountScreen(
+                            viewModel = stocktakeViewModel,
+                            onBackClick = { onTabSelected("stocktake") }
                         )
                     }
                 }

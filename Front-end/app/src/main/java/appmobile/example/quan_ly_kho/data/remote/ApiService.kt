@@ -15,6 +15,12 @@ import appmobile.example.quan_ly_kho.data.model.receipt.InventoryReceiptResponse
 import appmobile.example.quan_ly_kho.data.model.statistics.ChartStatisticsResponse
 import appmobile.example.quan_ly_kho.data.model.statistics.TopExportedResponse
 import appmobile.example.quan_ly_kho.data.model.statistics.OldestStockResponse
+import appmobile.example.quan_ly_kho.data.model.stocktake.CreateStocktakeRequest
+import appmobile.example.quan_ly_kho.data.model.stocktake.StocktakeActionResponse
+import appmobile.example.quan_ly_kho.data.model.stocktake.StocktakeSessionDetailsResponse
+import appmobile.example.quan_ly_kho.data.model.stocktake.StocktakeSessionItem
+import appmobile.example.quan_ly_kho.data.model.stocktake.UpdateStocktakeQtyRequest
+import appmobile.example.quan_ly_kho.data.model.stocktake.UserSummaryResponse
 import appmobile.example.quan_ly_kho.data.model.supplier.SupplierResponse
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -131,5 +137,42 @@ interface ApiService {
 
     @GET("api/v1/inventory-receipts")
     suspend fun getInventoryReceipts(): Response<ApiResponse<List<InventoryReceiptResponse>>>
+
+    @GET("api/v1/stocktake-sessions/next-code")
+    suspend fun getNextStocktakeCode(): Response<StocktakeSessionItem>
+
+    @GET("api/v1/stocktake-sessions")
+    suspend fun getStocktakeSessions(
+        @Query("status") status: String? = null,
+        @Query("month") month: Int? = null,
+        @Query("year") year: Int? = null
+    ): Response<List<StocktakeSessionItem>>
+
+    @POST("api/v1/stocktake-sessions")
+    suspend fun createStocktakeSession(
+        @Body request: CreateStocktakeRequest
+    ): Response<StocktakeSessionItem>
+
+    @GET("api/v1/stocktake-sessions/managers")
+    suspend fun getUsers(): Response<ApiResponse<List<UserInfoResponse>>>
+
+    // ST-4.02.1: Lấy danh sách chi tiết các mặt hàng cần đếm trong kỳ kiểm kho
+    @GET("api/v1/inventory-checks/{id}/details")
+    suspend fun getStocktakeSessionDetails(
+        @Path("id") sessionId: Int
+    ): Response<StocktakeSessionDetailsResponse>
+
+    // ST-4.02.2: Lưu nháp số lượng đếm thực tế (actual_qty)
+    @PUT("api/v1/inventory-checks/{id}/update-qty")
+    suspend fun updateStocktakeActualQty(
+        @Path("id") sessionId: Int,
+        @Body request: UpdateStocktakeQtyRequest
+    ): Response<StocktakeActionResponse>
+
+    // ST-4.02.3: Chốt phiếu báo cáo kiểm kê lên hệ thống
+    @POST("api/v1/inventory-checks/{id}/complete")
+    suspend fun completeStocktakeSession(
+        @Path("id") sessionId: Int
+    ): Response<StocktakeActionResponse>
 }
 
