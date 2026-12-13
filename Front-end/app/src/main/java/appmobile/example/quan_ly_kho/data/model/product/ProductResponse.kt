@@ -19,6 +19,7 @@ data class ProductResponse(
     @SerializedName("categoryId") val categoryId: Int,
     @SerializedName("categoryName") val categoryName: String = "",
     @SerializedName("price") val price: Double = 0.0,
+    @SerializedName("importPrice") val importPrice: Double = 0.0,
     @SerializedName("stock") val stock: Int = 0,
     @SerializedName("minStock") val minStock: Int = 0,
     @SerializedName("imageUrl") val imageUrl: String? = null,

@@ -21,6 +21,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import appmobile.example.quan_ly_kho.data.model.product.ProductResponse
 import appmobile.example.quan_ly_kho.data.model.UserRole
 import appmobile.example.quan_ly_kho.ui.features.dashboard.DashboardScreen
+import appmobile.example.quan_ly_kho.data.model.product.ProductResponse
 import appmobile.example.quan_ly_kho.ui.features.product.ProductDetailScreen
 import appmobile.example.quan_ly_kho.ui.features.product.ProductListScreen
 import appmobile.example.quan_ly_kho.ui.features.receipt.CreateOutboundReceiptScreen
@@ -108,14 +109,6 @@ fun MainNavigation(
         CreateOutboundReceiptScreen(
             creatorDisplayName = "$userName ($userRole)",
             onBackClick = { showCreateOutbound = false },
-            onSwitchToInboundClick = {
-                showCreateOutbound = false
-                if (UserRole.canImportWarehouse(userRole)) {
-                    onCreateInboundClick()
-                } else {
-                    onUnauthorizedAccess()
-                }
-            },
             onCreateSuccess = { info ->
                 val desc = if (info.note.isNotBlank()) {
                     "Xuất ra ${info.destinationArea} - ${info.note}"

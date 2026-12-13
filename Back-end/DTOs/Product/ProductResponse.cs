@@ -14,6 +14,7 @@ namespace SupermarketAPI.DTOs.Product
         public string CategoryName { get; set; } = string.Empty;
 
         public decimal Price { get; set; }
+        public decimal ImportPrice { get; set; }
         public string PriceFormatted => $"{Price:N0} đ";
 
         public int Stock { get; set; }

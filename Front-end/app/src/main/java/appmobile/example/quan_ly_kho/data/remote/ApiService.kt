@@ -120,6 +120,11 @@ interface ApiService {
         @Body request: CreateInventoryReceiptRequest
     ): Response<ApiResponse<InventoryReceiptResponse>>
 
+    @GET("api/v1/inventory-receipts/next-code")
+    suspend fun getNextReceiptCode(
+        @Query("receiptType") receiptType: String
+    ): Response<ApiResponse<String>>
+
     // ST-2.03.1: Cập nhật mức tồn kho tối thiểu (min_stock)
     @PUT("api/v1/products/{id}/min-stock")
     suspend fun updateMinStock(

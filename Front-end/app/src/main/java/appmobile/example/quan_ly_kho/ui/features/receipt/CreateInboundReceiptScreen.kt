@@ -1,12 +1,16 @@
 package appmobile.example.quan_ly_kho.ui.features.receipt
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -22,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -34,8 +39,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import appmobile.example.quan_ly_kho.data.local.SessionManager
 import appmobile.example.quan_ly_kho.data.model.product.ProductResponse
-import java.text.SimpleDateFormat
-import java.util.Date
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private val PrimaryBlue = Color(0xFF1D61E7)
@@ -45,7 +49,7 @@ private val BorderGray = Color(0xFFE2E5EC)
 private val TextDark = Color(0xFF1A1D26)
 private val TextMuted = Color(0xFF6B7280)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CreateInboundReceiptScreen(
     onBackClick: () -> Unit,
@@ -61,18 +65,15 @@ fun CreateInboundReceiptScreen(
     val selectedSupplier by viewModel.selectedSupplier.collectAsState()
     val destinationLocation by viewModel.destinationLocation.collectAsState()
     val note by viewModel.note.collectAsState()
+    val receiptCodes by viewModel.receiptCodes.collectAsState()
     val selectedItems by viewModel.selectedItems.collectAsState()
 
     var isInbound by remember { mutableStateOf(true) }
     var supplierMenuExpanded by remember { mutableStateOf(false) }
     var showProductPickerDialog by remember { mutableStateOf(false) }
-
-    val datePart = remember {
-        SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
-    }
-    val autoReceiptCode = remember(isInbound, datePart) {
-        if (isInbound) "PNK-$datePart-001" else "PXK-$datePart-001"
-    }
+    var showDiscardConfirmation by remember { mutableStateOf(false) }
+    val receiptType = if (isInbound) "INBOUND" else "OUTBOUND"
+    val autoReceiptCode = receiptCodes[receiptType] ?: if (isInbound) "PNK-..." else "PXK-..."
 
     val creatorDisplay = remember {
         val name = SessionManager.userName?.takeIf { it.isNotBlank() } ?: "Người dùng"
@@ -102,8 +103,33 @@ fun CreateInboundReceiptScreen(
     val isSubmitting = uiState is CreateInboundUiState.Loading
     val totalQuantity = remember(selectedItems) { selectedItems.sumOf { it.quantity } }
     val totalAmount = remember(selectedItems) { selectedItems.sumOf { it.lineTotal } }
+    val hasUnsavedChanges = selectedSupplier != null ||
+            destinationLocation.isNotBlank() ||
+            note.isNotBlank() ||
+            selectedItems.isNotEmpty()
+
+    val leaveScreen = {
+        viewModel.resetForm()
+        onBackClick()
+    }
+    val requestBack = {
+        if (hasUnsavedChanges) {
+            showDiscardConfirmation = true
+        } else {
+            leaveScreen()
+        }
+    }
+
+    BackHandler(enabled = !showDiscardConfirmation) {
+        requestBack()
+    }
+
+    LaunchedEffect(isInbound) {
+        viewModel.loadNextReceiptCode(receiptType)
+    }
 
     Scaffold(
+        modifier = Modifier.imePadding(),
         containerColor = ScreenBg,
         topBar = {
             Surface(color = Color.White, shadowElevation = 1.dp) {
@@ -114,7 +140,7 @@ fun CreateInboundReceiptScreen(
                         .padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = requestBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = "Quay lại",
@@ -148,7 +174,7 @@ fun CreateInboundReceiptScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Button(
-                        onClick = onBackClick,
+                        onClick = requestBack,
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp)
@@ -206,6 +232,7 @@ fun CreateInboundReceiptScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .imeNestedScroll()
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
                 .testTag("lazy_column_receipt"),
@@ -360,14 +387,15 @@ fun CreateInboundReceiptScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Vị trí nhận (tuỳ chọn, giữ nguyên logic ViewModel)
-                    FieldCaption(text = "Vị trí nhận (tuỳ chọn)")
+                    FieldCaption(
+                        text = if (isInbound) "Vị trí nhập (tuỳ chọn)" else "Vị trí nhận (tuỳ chọn)"
+                    )
                     OutlinedTextField(
                         value = destinationLocation,
                         onValueChange = { viewModel.updateDestinationLocation(it) },
                         placeholder = {
                             Text(
-                                text = "VD: Kho chính - Kệ A1",
+                                text = if (isInbound) "VD: Kho chính - Kệ A1" else "VD: Cửa hàng - Khu vực A",
                                 fontSize = 13.sp,
                                 color = Color(0xFF9CA3AF)
                             )
@@ -554,9 +582,14 @@ fun CreateInboundReceiptScreen(
         }
     }
 
+    LaunchedEffect(showProductPickerDialog) {
+        if (showProductPickerDialog) viewModel.refreshProducts()
+    }
+
     if (showProductPickerDialog) {
         ProductPickerDialog(
             products = availableProducts,
+            isLoading = isLoadingOptions,
             onDismiss = { showProductPickerDialog = false },
             onSelectProduct = { product ->
                 viewModel.addOrAccumulateProduct(product, quantityToAdd = 1)
@@ -566,6 +599,29 @@ fun CreateInboundReceiptScreen(
                     Toast.LENGTH_SHORT
                 ).show()
                 showProductPickerDialog = false
+            }
+        )
+    }
+
+    if (showDiscardConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirmation = false },
+            title = { Text("Hủy phiếu chưa lưu?") },
+            text = { Text("Thông tin đã nhập sẽ bị mất nếu bạn rời khỏi màn hình này.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDiscardConfirmation = false
+                        leaveScreen()
+                    }
+                ) {
+                    Text("Hủy phiếu")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardConfirmation = false }) {
+                    Text("Tiếp tục nhập")
+                }
             }
         )
     }
@@ -620,6 +676,21 @@ private fun FieldCaption(text: String) {
     )
 }
 
+private fun formatExpiryDateInput(value: String): String {
+    val digits = value.filter { it.isDigit() }.take(8)
+    return buildString {
+        append(digits.take(4))
+        if (digits.length > 4) {
+            append('-')
+            append(digits.substring(4, minOf(6, digits.length)))
+        }
+        if (digits.length > 6) {
+            append('-')
+            append(digits.substring(6))
+        }
+    }
+}
+
 @Composable
 private fun ReadOnlyFieldBox(text: String) {
     Surface(
@@ -647,7 +718,12 @@ private fun InboundReceiptItemCard(
     onExpiryChange: (String) -> Unit,
     onRemove: () -> Unit
 ) {
-    var priceText by remember(item.productId, item.unitPrice) {
+    val coroutineScope = rememberCoroutineScope()
+    val quantityBringIntoViewRequester = remember(item.productId) { BringIntoViewRequester() }
+    val priceBringIntoViewRequester = remember(item.productId) { BringIntoViewRequester() }
+    val expiryBringIntoViewRequester = remember(item.productId) { BringIntoViewRequester() }
+
+    var priceText by remember(item.productId) {
         mutableStateOf(if (item.unitPrice > 0) item.unitPrice.toLong().toString() else "0")
     }
     var expiryText by remember(item.productId) {
@@ -750,6 +826,14 @@ private fun InboundReceiptItemCard(
                             unfocusedContainerColor = Color.White
                         ),
                         modifier = Modifier
+                            .bringIntoViewRequester(quantityBringIntoViewRequester)
+                            .onFocusChanged { focusState ->
+                                if (focusState.isFocused) {
+                                    coroutineScope.launch {
+                                        quantityBringIntoViewRequester.bringIntoView()
+                                    }
+                                }
+                            }
                             .width(64.dp)
                             .testTag("input_qty")
                     )
@@ -789,8 +873,9 @@ private fun InboundReceiptItemCard(
                 OutlinedTextField(
                     value = priceText,
                     onValueChange = { value ->
-                        priceText = value
-                        value.toDoubleOrNull()?.let { onUnitPriceChange(it) }
+                        val numericValue = value.filter(Char::isDigit)
+                        priceText = numericValue
+                        onUnitPriceChange(numericValue.toDoubleOrNull() ?: 0.0)
                     },
                     label = { Text("Đơn giá nhập", fontSize = 11.sp) },
                     singleLine = true,
@@ -801,6 +886,14 @@ private fun InboundReceiptItemCard(
                         unfocusedBorderColor = BorderGray
                     ),
                     modifier = Modifier
+                        .bringIntoViewRequester(priceBringIntoViewRequester)
+                        .onFocusChanged { focusState ->
+                            if (focusState.isFocused) {
+                                coroutineScope.launch {
+                                    priceBringIntoViewRequester.bringIntoView()
+                                }
+                            }
+                        }
                         .weight(1f)
                         .testTag("input_unit_price")
                 )
@@ -808,19 +901,29 @@ private fun InboundReceiptItemCard(
                 OutlinedTextField(
                     value = expiryText,
                     onValueChange = { value ->
-                        expiryText = value
-                        onExpiryChange(value)
+                        val formattedDate = formatExpiryDateInput(value)
+                        expiryText = formattedDate
+                        onExpiryChange(formattedDate)
                     },
                     label = { Text("HSD", fontSize = 11.sp) },
-                    placeholder = { Text("12/2026", fontSize = 12.sp) },
+                    placeholder = { Text("YYYY-MM-DD", fontSize = 11.sp) },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = RoundedCornerShape(8.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = PrimaryBlue,
                         unfocusedBorderColor = BorderGray
                     ),
                     modifier = Modifier
-                        .width(105.dp)
+                        .bringIntoViewRequester(expiryBringIntoViewRequester)
+                        .onFocusChanged { focusState ->
+                            if (focusState.isFocused) {
+                                coroutineScope.launch {
+                                    expiryBringIntoViewRequester.bringIntoView()
+                                }
+                            }
+                        }
+                        .width(120.dp)
                         .testTag("input_expiry_date")
                 )
             }
@@ -848,6 +951,7 @@ private fun InboundReceiptItemCard(
 @Composable
 private fun ProductPickerDialog(
     products: List<ProductResponse>,
+    isLoading: Boolean,
     onDismiss: () -> Unit,
     onSelectProduct: (ProductResponse) -> Unit
 ) {
@@ -895,7 +999,16 @@ private fun ProductPickerDialog(
                         .testTag("input_search_product_dialog")
                 )
 
-                if (filteredProducts.isEmpty()) {
+                if (isLoading) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(100.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = PrimaryBlue)
+                    }
+                } else if (filteredProducts.isEmpty()) {
                     Text(
                         text = "Không tìm thấy sản phẩm phù hợp",
                         fontSize = 13.sp,
@@ -938,7 +1051,13 @@ private fun ProductPickerDialog(
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = product.priceFormatted,
+                                        text = "Giá nhập: ${
+                                            String.format(
+                                                Locale.getDefault(),
+                                                "%,.0f đ",
+                                                product.importPrice
+                                            )
+                                        }",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = PrimaryBlue

@@ -84,6 +84,7 @@ namespace SupermarketAPI.Tests.Controllers
                 CategoryId = 1,
                 ProductName = "Nước suối cũ",
                 Sku = "SKU-001",
+                ImportPrice = 3000,
                 SellingPrice = 5000,
                 StockQuantity = 50,
                 MinStockLevel = 10,
@@ -97,6 +98,7 @@ namespace SupermarketAPI.Tests.Controllers
                 CategoryId = 1,
                 ProductName = "Trà xanh mới",
                 Sku = "SKU-002",
+                ImportPrice = 7000,
                 SellingPrice = 10000,
                 StockQuantity = 30,
                 MinStockLevel = 10,
@@ -136,6 +138,8 @@ namespace SupermarketAPI.Tests.Controllers
             Assert.Equal(2, items[0].Id);
             Assert.Equal("Trà xanh mới", items[0].Name);
             Assert.Equal("Đồ uống", items[0].CategoryName);
+            Assert.Equal(7000, items[0].ImportPrice);
+            Assert.Equal(10000, items[0].Price);
             Assert.Equal(1, items[1].Id);
         }
 
@@ -196,6 +200,8 @@ namespace SupermarketAPI.Tests.Controllers
             Assert.NotNull(apiResponse.Data);
             Assert.Equal("Sữa tươi Vinamilk 1L", apiResponse.Data!.Name);
             Assert.Equal("Sữa tươi", apiResponse.Data.CategoryName);
+            Assert.Equal(25000, apiResponse.Data.ImportPrice);
+            Assert.Equal(32000, apiResponse.Data.Price);
             Assert.StartsWith("/uploads/products/", apiResponse.Data.ImageUrl);
             Assert.EndsWith("_vinamilk.png", apiResponse.Data.ImageUrl);
 

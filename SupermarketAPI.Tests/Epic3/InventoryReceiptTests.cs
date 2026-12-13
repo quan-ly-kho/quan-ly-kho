@@ -149,6 +149,29 @@ namespace SupermarketAPI.Tests.Epic3
         }
 
         [Fact]
+        public async Task GetNextReceiptCode_ReturnsNextCodeForRequestedType()
+        {
+            var controller = CreateReceiptsController(_context);
+            var datePrefix = $"PNK-{DateTime.Now:yyyyMMdd}-";
+            _context.InventoryReceipts.Add(new InventoryReceipt
+            {
+                ReceiptCode = $"{datePrefix}004",
+                ReceiptType = "INBOUND",
+                Status = "PENDING",
+                CreatedBy = 1,
+                TotalItems = 1,
+                TotalQuantity = 1
+            });
+            await _context.SaveChangesAsync();
+
+            var result = await controller.GetNextReceiptCode("inbound");
+
+            var okResult = Assert.IsType<OkObjectResult>(result);
+            var response = Assert.IsType<ApiResponse<string>>(okResult.Value);
+            Assert.Equal($"{datePrefix}005", response.Data);
+        }
+
+        [Fact]
         public async Task GetSuppliers_ReturnsAllAndSupportsSearch()
         {
             var controller = new SuppliersController(_context);
@@ -206,6 +229,33 @@ namespace SupermarketAPI.Tests.Epic3
             // Tồn kho thực tế không bị thay đổi khi phiếu ở trạng thái PENDING
             var product = await _context.Products.FindAsync(1);
             Assert.Equal(50, product!.StockQuantity);
+        }
+
+        [Fact]
+        public async Task CreateReceipt_Inbound_RejectsZeroUnitPrice()
+        {
+            var controller = CreateReceiptsController(_context);
+            var request = new CreateInventoryReceiptRequest
+            {
+                ReceiptType = "INBOUND",
+                SupplierId = 1,
+                Details = new List<CreateReceiptDetailRequest>
+                {
+                    new CreateReceiptDetailRequest
+                    {
+                        ProductId = 1,
+                        Quantity = 1,
+                        UnitPrice = 0m
+                    }
+                }
+            };
+
+            var result = await controller.CreateReceipt(request);
+
+            var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+            var response = Assert.IsType<ApiResponse<object>>(badRequest.Value);
+            Assert.Contains("phải lớn hơn 0", response.Message);
+            Assert.Empty(_context.InventoryReceipts);
         }
 
         [Fact]

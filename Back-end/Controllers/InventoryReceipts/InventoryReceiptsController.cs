@@ -61,6 +61,21 @@ namespace SupermarketAPI.Controllers.InventoryReceipts
         //    return Ok(ApiResponse<object>.SuccessResult(receipts, "Lấy danh sách phiếu kho thành công!"));
         //}
 
+        [HttpGet("next-code")]
+        public async Task<IActionResult> GetNextReceiptCode([FromQuery] string receiptType)
+        {
+            var normalizedType = receiptType?.Trim().ToUpperInvariant();
+            if (normalizedType != "INBOUND" && normalizedType != "OUTBOUND")
+            {
+                return BadRequest(ApiResponse<object>.ErrorResult(
+                    "Loại phiếu không hợp lệ! Chỉ chấp nhận INBOUND hoặc OUTBOUND.", null, 400
+                ));
+            }
+
+            var receiptCode = await _codeGenerator.GenerateReceiptCodeAsync(normalizedType, DateTime.Now);
+            return Ok(ApiResponse<string>.SuccessResult(receiptCode, "Lấy mã phiếu tiếp theo thành công!"));
+        }
+
         [HttpPost]
         public async Task<IActionResult> CreateReceipt([FromBody] CreateInventoryReceiptRequest dto)
         {
@@ -184,13 +199,22 @@ namespace SupermarketAPI.Controllers.InventoryReceipts
                     ));
                 }
 
+                var unitPrice = item.UnitPrice ??
+                    (receiptType == "INBOUND" ? product.ImportPrice : product.SellingPrice);
+                if (receiptType == "INBOUND" && unitPrice <= 0)
+                {
+                    return BadRequest(ApiResponse<object>.ErrorResult(
+                        $"Đơn giá nhập của sản phẩm '{product.ProductName}' phải lớn hơn 0!", null, 400
+                    ));
+                }
+
                 detailEntities.Add(new ReceiptDetail
                 {
                     ProductId = product.ProductId,
                     Sku = product.Sku,
                     ProductName = product.ProductName,
                     Quantity = item.Quantity,
-                    UnitPrice = item.UnitPrice ?? (receiptType == "INBOUND" ? product.ImportPrice : product.SellingPrice),
+                    UnitPrice = unitPrice,
                     ExpiryDate = item.ExpiryDate,
                     AvailableStock = product.StockQuantity
                 });

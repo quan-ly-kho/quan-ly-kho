@@ -198,13 +198,14 @@ class CreateInboundReceiptAutomationTest {
         navigateToCreateInboundReceiptScreen()
         addProductFromPopup(itemIndex = 0)
 
-        composeTestRule.onNodeWithTag("lazy_column_receipt")
-            .performScrollToNode(hasTestTag("input_expiry_date"))
-        val hsdField = composeTestRule.onNodeWithTag("input_expiry_date")
-        hsdField.performClick()
-        pauseForObservation(1200L)
-
-        hsdField.assertIsDisplayed()
+        listOf("input_qty", "input_unit_price", "input_expiry_date").forEach { tag ->
+            composeTestRule.onNodeWithTag("lazy_column_receipt")
+                .performScrollToNode(hasTestTag(tag))
+            val field = composeTestRule.onNodeWithTag(tag)
+            field.performClick()
+            pauseForObservation(800L)
+            field.assertIsDisplayed()
+        }
     }
 
     // =========================================================================
