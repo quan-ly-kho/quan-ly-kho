@@ -38,7 +38,6 @@ import appmobile.example.quan_ly_kho.ui.features.product.BarcodeScannerDialog
 fun CreateOutboundReceiptScreen(
     creatorDisplayName: String = "Nhân viên kho (Nhân viên)",
     onBackClick: () -> Unit,
-    onSwitchToInboundClick: () -> Unit = {},
     onCreateSuccess: (CreatedOutboundInfo) -> Unit = {},
     viewModel: CreateOutboundReceiptViewModel = viewModel()
 ) {
@@ -126,7 +125,7 @@ fun CreateOutboundReceiptScreen(
                         )
                     }
                     Text(
-                        text = "TẠO PHIẾU NHẬP / XUẤT KHO",
+                        text = "TẠO PHIẾU XUẤT KHO",
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                         color = textDark,
@@ -174,7 +173,7 @@ fun CreateOutboundReceiptScreen(
                         modifier = Modifier
                             .weight(1.25f)
                             .height(50.dp)
-                        .testTag("btn_submit_outbound"),
+                            .testTag("btn_submit_outbound"),
 
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -213,66 +212,7 @@ fun CreateOutboundReceiptScreen(
         ) {
             item { Spacer(modifier = Modifier.height(2.dp)) }
 
-            // CARD 1: LOẠI PHIẾU (Segmented Tab)
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text(
-                            text = "LOẠI PHIẾU:",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF334155)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(softGrayBg)
-                        ) {
-                            // Tab Phiếu Nhập Kho (inactive)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp)
-                                    .clickable { onSwitchToInboundClick() },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Phiếu Nhập Kho",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = textMuted
-                                )
-                            }
-
-                            // Tab Phiếu Xuất Kho (active)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(primaryBlue),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Phiếu Xuất Kho",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // CARD 2: THÔNG TIN CHUNG
+            // CARD 1: THÔNG TIN CHUNG
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),

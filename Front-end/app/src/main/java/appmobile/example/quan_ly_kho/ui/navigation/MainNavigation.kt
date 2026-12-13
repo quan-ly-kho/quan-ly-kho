@@ -96,14 +96,6 @@ fun MainNavigation(
         CreateOutboundReceiptScreen(
             creatorDisplayName = "$userName ($userRole)",
             onBackClick = { showCreateOutbound = false },
-            onSwitchToInboundClick = {
-                showCreateOutbound = false
-                if (UserRole.canImportWarehouse(userRole)) {
-                    onCreateInboundClick()
-                } else {
-                    onUnauthorizedAccess()
-                }
-            },
             onCreateSuccess = { info ->
                 val desc = if (info.note.isNotBlank()) {
                     "Xuất ra ${info.destinationArea} - ${info.note}"
