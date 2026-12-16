@@ -247,6 +247,7 @@ public partial class MegaMartInventoryDbContext : DbContext
                 .HasMaxLength(20)
                 .IsUnicode(false);
             entity.Property(e => e.Status).HasDefaultValue(true, "DF_Users_Status");
+            entity.Property(e => e.FcmToken).HasMaxLength(500);
         });
 
         OnModelCreatingPartial(modelBuilder);

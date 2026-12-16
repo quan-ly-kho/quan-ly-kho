@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1019783272016",
+    "project_id": "megamart-b139e",
+    "storage_bucket": "megamart-b139e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1019783272016:android:46d8068d2dfbe461d32355",
+        "android_client_info": {
+          "package_name": "appmobile.example.quan_ly_kho"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAa7hO74l8D6xJf-tkSaYq2momM571osZc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

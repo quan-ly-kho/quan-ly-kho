@@ -64,6 +64,7 @@ builder.Services.AddAuthorization();
 // =====================================================
 builder.Services.AddScoped<IReceiptCodeGeneratorService, ReceiptCodeGeneratorService>();
 builder.Services.AddControllers();
+builder.Services.AddSingleton<IFcmNotificationService, FcmNotificationService>();
 
 // =====================================================
 // 5. CẤU HÌNH SWAGGER VÀ JWT BEARER

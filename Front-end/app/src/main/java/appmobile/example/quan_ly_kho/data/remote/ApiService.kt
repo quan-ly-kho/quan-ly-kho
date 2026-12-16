@@ -187,5 +187,11 @@ interface ApiService {
     suspend fun approveInventoryReceipt(
         @Path("id") id: Long
     ): Response<ApiResponse<Any>>
+
+    // ST-4.03.5: Gửi FCM Token của thiết bị lên Backend
+    @POST("api/v1/users/fcm-token")
+    suspend fun updateFcmToken(
+        @Body request: appmobile.example.quan_ly_kho.data.model.UpdateFcmTokenRequest
+    ): Response<ApiResponse<Any>>
 }
 

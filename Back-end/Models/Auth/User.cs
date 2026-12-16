@@ -17,6 +17,8 @@ public partial class User
 
     public bool Status { get; set; }
 
+    public string? FcmToken { get; set; }
+
     public virtual ICollection<InventoryReceipt> InventoryReceiptApprovedByNavigations { get; set; } = new List<InventoryReceipt>();
 
     public virtual ICollection<InventoryReceipt> InventoryReceiptCreatedByNavigations { get; set; } = new List<InventoryReceipt>();
