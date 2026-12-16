@@ -192,7 +192,7 @@ class MainActivity : ComponentActivity() {
                                             selectedTab = "transactions"
                                             currentScreen = "main"
                                         },
-                                        onSubmitSuccess = {
+                                        onCreateSuccess = {
                                             selectedTab = "transactions"
                                             currentScreen = "main"
                                         }

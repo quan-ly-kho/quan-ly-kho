@@ -346,6 +346,7 @@ namespace SupermarketAPI.Controllers.Products
                     stock = (int?)p.StockQuantity ?? 0,
                     minStockLevel = (int?)p.MinStockLevel ?? 0,
                     imageUrl = p.ImageUrl,
+                    status = p.Status,
                     isWarning = ((int?)p.StockQuantity ?? 0) <= ((int?)p.MinStockLevel ?? 0)
                 })
                 .FirstOrDefaultAsync();
@@ -354,7 +355,14 @@ namespace SupermarketAPI.Controllers.Products
             {
                 return NotFound(new { message = $"Không tìm thấy sản phẩm với mã: {normalizedCode}" });
             }
-
+            if (!product.status)
+            {
+                return BadRequest(new
+                {
+                    errorCode = "INACTIVE_PRODUCT",
+                    message = $"Sản phẩm '{product.name}' đã ngừng kinh doanh (Status: {product.status})!"
+                });
+            }
             return Ok(product);
         }
 

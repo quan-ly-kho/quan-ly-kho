@@ -1,6 +1,6 @@
 package appmobile.example.quan_ly_kho.ui.navigation
 
-import android.widget.Toast
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -21,12 +21,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import appmobile.example.quan_ly_kho.data.model.product.ProductResponse
 import appmobile.example.quan_ly_kho.data.model.UserRole
 import appmobile.example.quan_ly_kho.ui.features.dashboard.DashboardScreen
-import appmobile.example.quan_ly_kho.data.model.product.ProductResponse
 import appmobile.example.quan_ly_kho.ui.features.product.ProductDetailScreen
 import appmobile.example.quan_ly_kho.ui.features.product.ProductListScreen
 import appmobile.example.quan_ly_kho.ui.features.receipt.CreateOutboundReceiptScreen
 import appmobile.example.quan_ly_kho.ui.features.receipt.CreateOutboundReceiptViewModel
-import androidx.lifecycle.viewmodel.compose.viewModel
+
 import appmobile.example.quan_ly_kho.ui.features.stocktake.CreateStocktakeScreen
 import appmobile.example.quan_ly_kho.ui.features.stocktake.StocktakeListScreen
 import appmobile.example.quan_ly_kho.ui.features.stocktake.StocktakeViewModel
@@ -34,9 +33,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import appmobile.example.quan_ly_kho.data.model.product.ProductResponse
+import appmobile.example.quan_ly_kho.data.remote.RetrofitClient
+import appmobile.example.quan_ly_kho.ui.features.receipt.CreateInboundReceiptScreen
+import appmobile.example.quan_ly_kho.ui.features.receipt.CreateInboundReceiptViewModel
 import appmobile.example.quan_ly_kho.ui.features.stocktake.StocktakeCountScreen
-
+import kotlinx.coroutines.launch
+import appmobile.example.quan_ly_kho.data.model.receipt.ReceiptListItemDto
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 private data class BottomNavItem(
     val key: String,
     val title: String,
@@ -63,21 +67,51 @@ fun MainNavigation(
     onResetOutboundForm: () -> Unit = {},
     onUnauthorizedAccess: () -> Unit = {},
     onLogout: () -> Unit = {}
-) {
-    var showCreateOutbound by remember { mutableStateOf(false) }
+) {val context = LocalContext.current
+    var activeReceiptForm by remember { mutableStateOf<String?>(null) }// null | "INBOUND" | "OUTBOUND"
     var selectedProductId by remember { mutableStateOf<Int?>(null) }
 
     // 1. Tạo 1 instance ViewModel duy nhất dùng chung cho cả TransactionsScreen và CreateOutboundReceiptScreen
     val outboundViewModel: CreateOutboundReceiptViewModel = viewModel()
+    val inboundViewModel: CreateInboundReceiptViewModel = viewModel()
+    val coroutineScope = rememberCoroutineScope()
+    var receipts by remember { mutableStateOf<List<ReceiptSampleItem>>(emptyList()) }
+    var isLoadingReceipts by remember { mutableStateOf(false) }
 
-    var receipts by remember {
-        mutableStateOf(
-            listOf(
-                ReceiptSampleItem("NK-2026-001", "Phiếu nhập kho", "Nhập hàng tươi sống VinEco", 320, "Trần Văn B (Thủ kho)", "PENDING"),
-                ReceiptSampleItem("XK-2026-002", "Phiếu xuất kho", "Xuất hàng ra quầy kệ A1-A3", 85, "Lê Thị C (Nhân viên)", "PENDING"),
-                ReceiptSampleItem("XK-2026-003", "Phiếu xuất kho", "Xuất kiểm tra hạn sử dụng", 15, "Nguyễn Văn A (Admin)", "APPROVED")
-            )
-        )
+    fun refreshReceipts() {
+        coroutineScope.launch {
+            try {
+                val response = RetrofitClient.apiService.getInventoryReceipts()
+                if (response.isSuccessful && response.body()?.success == true) {
+                    val list = response.body()?.data ?: emptyList()
+                    receipts = list.map { dto ->
+                        val isInbound = dto.receiptType.equals("INBOUND", ignoreCase = true)
+                        val desc = dto.note?.takeIf { it.isNotBlank() }
+                            ?: if (isInbound) {
+                                "Nhập kho từ ${dto.supplierName ?: "nhà cung cấp"}"
+                            } else {
+                                "Xuất hàng ra ${dto.destinationLocation ?: "quầy kệ"}"
+                            }
+                        ReceiptSampleItem(
+                            dbId = dto.id,
+                            id = dto.receiptCode,
+                            type = if (isInbound) "Phiếu nhập kho" else "Phiếu xuất kho",
+                            description = desc,
+                            quantity = dto.totalQuantity,
+                            createdBy = dto.createdByName ?: "Nhân viên kho",
+                            status = dto.status
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+    LaunchedEffect(jwtToken, selectedTab) {
+        if (jwtToken.isNotBlank() && (receipts.isEmpty() || selectedTab == "transactions")) {
+            refreshReceipts()
+        }
     }
     val stocktakeViewModel: StocktakeViewModel = viewModel()
     // Trong MainNavigation.kt
@@ -105,31 +139,29 @@ fun MainNavigation(
                 )
             }
         )
-    } else if (showCreateOutbound) {
-        CreateOutboundReceiptScreen(
+    } else if (activeReceiptForm == "INBOUND") {
+        CreateInboundReceiptScreen(
             creatorDisplayName = "$userName ($userRole)",
-            onBackClick = { showCreateOutbound = false },
-            onCreateSuccess = { info ->
-                val desc = if (info.note.isNotBlank()) {
-                    "Xuất ra ${info.destinationArea} - ${info.note}"
-                } else {
-                    "Xuất hàng ra ${info.destinationArea}"
-                }
-                val newReceipt = ReceiptSampleItem(
-                    id = info.receiptCode,
-                    type = "Phiếu xuất kho",
-                    description = desc,
-                    quantity = info.totalQuantity,
-                    createdBy = "$userName ($userRole)",
-                    status = "PENDING"
-                )
-                // Thêm phiếu mới lên đầu danh sách và quay về tab Giao dịch
-                receipts = listOf(newReceipt) + receipts
-                showCreateOutbound = false
+            viewModel = inboundViewModel,
+            onBackClick = { activeReceiptForm = null },
+            onSwitchToOutboundClick = { activeReceiptForm = "OUTBOUND" },
+            onCreateSuccess = {
+                activeReceiptForm = null
                 onTabSelected("transactions")
+                refreshReceipts()
+            }
+        )
+    } else if (activeReceiptForm == "OUTBOUND") {
+        CreateOutboundReceiptScreen(
+            viewModel = outboundViewModel,
+            onBackClick = {
+                activeReceiptForm = null
             },
-            // 2. Truyền đúng outboundViewModel này vào màn hình tạo phiếu
-            viewModel = outboundViewModel
+            onCreateSuccess = { _ -> // (Giữ nguyên số tham số theo chữ ký hàm CreateOutboundReceiptScreen hiện tại của bạn)
+                activeReceiptForm = null
+                onTabSelected("transactions")
+                refreshReceipts()
+            }
         )
     }
     else {
@@ -191,23 +223,43 @@ fun MainNavigation(
                     "transactions" -> {
                         // ST-1.02.4 & ST-1.02.5: Màn hình Giao dịch với các nút "Duyệt phiếu", "Xem báo cáo"
                         TransactionsScreen(
-                            userRole = userRole,
                             receipts = receipts,
-                            onApproveReceipt = { receiptId ->
-                                receipts = receipts.map {
-                                    if (it.id == receiptId) it.copy(status = "APPROVED") else it
-                                }
+                            userRole = userRole,
+                            onCreateInboundClick = {
+                                inboundViewModel.resetForm()
+                                activeReceiptForm = "INBOUND"
                             },
-                            onCreateInboundClick = onCreateInboundClick,
                             onCreateOutboundClick = {
                                 outboundViewModel.resetForm()
-                                showCreateOutbound = true
+                                activeReceiptForm = "OUTBOUND"
                             },
-                            onResetOutboundForm = {
-                                outboundViewModel.resetForm()
-                                onResetOutboundForm()
-                            },
-                            onUnauthorizedAccess = onUnauthorizedAccess
+                            onApproveReceipt = { receiptCode ->
+                                val target = receipts.firstOrNull { it.id == receiptCode }
+                                if (target != null && target.dbId > 0L) {
+                                    coroutineScope.launch {
+                                        try {
+                                            val res = RetrofitClient.apiService.approveInventoryReceipt(target.dbId)
+                                            if (res.isSuccessful && res.body()?.success == true) {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Duyệt phiếu #$receiptCode thành công!",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                                refreshReceipts()
+                                            } else {
+                                                val err = res.body()?.message ?: "Duyệt phiếu thất bại!"
+                                                Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                                            }
+                                        } catch (e: Exception) {
+                                            Toast.makeText(
+                                                context,
+                                                "Lỗi kết nối: ${e.localizedMessage}",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            }
                         )
                     }
 
@@ -256,6 +308,7 @@ fun MainNavigation(
     }
 }
 private data class ReceiptSampleItem(
+    val dbId: Long = 0L,
     val id: String,
     val type: String,
     val description: String,

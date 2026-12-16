@@ -35,31 +35,106 @@ namespace SupermarketAPI.Controllers.InventoryReceipts
         /// </summary>
         /// 
 
-        //[HttpGet]
-        //public async Task<IActionResult> GetReceipts()
-        //{
-        //    var receipts = await _context.InventoryReceipts
-        //        .AsNoTracking()
-        //        .OrderByDescending(r => r.CreatedAt)
-        //        .Select(r => new
-        //        {
-        //            id = r.Id,
-        //            receiptCode = r.ReceiptCode,
-        //            receiptType = r.ReceiptType,
-        //            status = r.Status,
-        //            supplierId = r.SupplierId,
-        //            destinationLocation = r.DestinationLocation,
-        //            createdBy = r.CreatedBy,
-        //            note = r.Note,
-        //            totalItems = r.TotalItems,
-        //            totalQuantity = r.TotalQuantity,
-        //            createdAt = r.CreatedAt,
-        //            updatedAt = r.UpdatedAt
-        //        })
-        //        .ToListAsync();
+        // 1. Lấy danh sách phiếu nhập/xuất (mới nhất lên đầu)
+        [HttpGet]
+        [Authorize]
+        public async Task<IActionResult> GetReceipts()
+        {
+            var receipts = await _context.InventoryReceipts
+                .AsNoTracking()
+                .OrderByDescending(r => r.CreatedAt)
+                .Select(r => new
+                {
+                    id = r.Id,
+                    receiptCode = r.ReceiptCode,
+                    receiptType = r.ReceiptType, // "INBOUND" | "OUTBOUND"
+                    status = r.Status,           // "PENDING" | "APPROVED" | "REJECTED"
+                    destinationLocation = r.DestinationLocation,
+                    supplierName = r.Supplier != null ? r.Supplier.SupplierName : null,
+                    note = r.Note,
+                    totalItems = r.TotalItems,
+                    totalQuantity = r.TotalQuantity,
+                    createdByName = r.CreatedByNavigation != null
+                        ? r.CreatedByNavigation.FullName
+                        : $"User #{r.CreatedBy}",
+                    createdAt = r.CreatedAt
+                })
+                .ToListAsync();
 
-        //    return Ok(ApiResponse<object>.SuccessResult(receipts, "Lấy danh sách phiếu kho thành công!"));
-        //}
+            return Ok(ApiResponse<object>.SuccessResult(
+                receipts,
+                "Lấy danh sách phiếu kho thành công!",
+                200
+            ));
+        }
+
+        // 2. Duyệt phiếu (để khi bấm "✔ Duyệt phiếu" trên app cũng lưu xuống DB luôn)
+        [HttpPatch("{id:long}/approve")]
+        [Authorize]
+        public async Task<IActionResult> ApproveReceipt(long id)
+        {
+            var receipt = await _context.InventoryReceipts
+                .Include(r => r.ReceiptDetails)
+                .FirstOrDefaultAsync(r => r.Id == id);
+
+            if (receipt == null)
+            {
+                return NotFound(ApiResponse<object>.ErrorResult("Không tìm thấy phiếu kho!", null, 404));
+            }
+
+            if (!string.Equals(receipt.Status, "PENDING", StringComparison.OrdinalIgnoreCase))
+            {
+                return BadRequest(ApiResponse<object>.ErrorResult("Chỉ có thể duyệt phiếu đang ở trạng thái PENDING!", null, 400));
+            }
+
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                           ?? User.FindFirst("userId")?.Value;
+            int.TryParse(userIdClaim, out int approverId);
+
+            // Cập nhật tồn kho sản phẩm khi duyệt phiếu
+            var productIds = receipt.ReceiptDetails.Select(d => d.ProductId).Distinct().ToList();
+            var products = await _context.Products
+                .Where(p => productIds.Contains(p.ProductId))
+                .ToDictionaryAsync(p => p.ProductId);
+
+            bool isOutbound = string.Equals(receipt.ReceiptType, "OUTBOUND", StringComparison.OrdinalIgnoreCase);
+
+            foreach (var detail in receipt.ReceiptDetails)
+            {
+                if (!products.TryGetValue(detail.ProductId, out var prod))
+                {
+                    return BadRequest(ApiResponse<object>.ErrorResult($"Sản phẩm ID {detail.ProductId} không tồn tại!", null, 400));
+                }
+
+                if (isOutbound)
+                {
+                    if (prod.StockQuantity < detail.Quantity)
+                    {
+                        return BadRequest(ApiResponse<object>.ErrorResult(
+                            $"Sản phẩm '{prod.ProductName}' chỉ còn tồn {prod.StockQuantity}, không đủ xuất {detail.Quantity}!",
+                            null,
+                            400
+                        ));
+                    }
+                    prod.StockQuantity -= detail.Quantity;
+                }
+                else
+                {
+                    prod.StockQuantity += detail.Quantity;
+                }
+            }
+
+            var now = DateTime.Now;
+            receipt.Status = "APPROVED";
+            receipt.ApprovedBy = approverId > 0 ? approverId : null;
+            receipt.ApprovedAt = now;
+            receipt.UpdatedAt = now;
+
+            await _context.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.SuccessResult(null, $"Đã duyệt phiếu #{receipt.ReceiptCode} thành công!", 200));
+        }
+
 
         [HttpGet("next-code")]
         public async Task<IActionResult> GetNextReceiptCode([FromQuery] string receiptType)
@@ -162,9 +237,39 @@ namespace SupermarketAPI.Controllers.InventoryReceipts
                 supplierName = supplier.SupplierName;
             }
 
-            var detailEntities = new List<ReceiptDetail>();
-            foreach (var item in dto.Details)
+            // ---> BẮT ĐẦU DÁN TỪ ĐÂY (Thay thế từ dòng "var detailEntities = ..." đến hết vòng "foreach")
+            if (dto.Details == null || dto.Details.Count == 0)
             {
+                return BadRequest(ApiResponse<object>.ErrorResult(
+                    "Danh sách sản phẩm trong phiếu không được trống!", null, 400
+                ));
+            }
+
+            // Gom nhóm cộng dồn các dòng trùng sản phẩm
+            var normalizedDetails = dto.Details
+                .GroupBy(d => d.ProductId > 0 ? $"ID:{d.ProductId}" : $"SKU:{d.Sku?.Trim().ToUpperInvariant()}")
+                .Select(g => new
+                {
+                    ProductId = g.First().ProductId,
+                    Sku = g.First().Sku,
+                    Quantity = g.Sum(x => x.Quantity),
+                    UnitPrice = g.Last().UnitPrice,
+                    ExpiryDate = g.Last().ExpiryDate
+                })
+                .ToList();
+
+            var detailEntities = new List<ReceiptDetail>();
+            foreach (var item in normalizedDetails)
+            {
+                if (item.Quantity <= 0)
+                {
+                    return BadRequest(ApiResponse<object>.ErrorResult(
+                        $"Số lượng sản phẩm (ID: {item.ProductId}, SKU: '{item.Sku}') phải lớn hơn 0!",
+                        null,
+                        400
+                    ));
+                }
+
                 Models.Product? product = null;
 
                 if (item.ProductId > 0)
@@ -309,6 +414,25 @@ namespace SupermarketAPI.Controllers.InventoryReceipts
                 {
                     return BadRequest(ApiResponse<object>.ErrorResult(
                         $"Sản phẩm ID = {item.ProductId} không tồn tại trong hệ thống!", null, 400
+                    ));
+                }
+                // BỔ SUNG: Chặn sản phẩm đã ngừng kinh doanh / không hoạt động (Status != 1)
+                if (!product.Status )
+                {
+                    return BadRequest(ApiResponse<object>.ErrorResult(
+                        $"Sản phẩm '{product.ProductName}' ({product.Sku}) đã ngừng hoạt động, không thể lập phiếu xuất!",
+                        null,
+                        400
+                    ));
+                }
+
+                // BỔ SUNG: Chặn số lượng <= 0
+                if (item.Quantity <= 0)
+                {
+                    return BadRequest(ApiResponse<object>.ErrorResult(
+                        $"Số lượng xuất của '{product.ProductName}' phải lớn hơn 0!",
+                        null,
+                        400
                     ));
                 }
 
