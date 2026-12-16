@@ -30,6 +30,9 @@ import com.github.mikephil.charting.data.BarEntry
 import com.github.mikephil.charting.formatter.IndexAxisValueFormatter
 
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Notifications
+import appmobile.example.quan_ly_kho.data.local.NotificationStateHolder
 import java.util.Locale
 
 // =====================================================
@@ -54,7 +57,8 @@ fun DashboardScreen(
     jwtToken: String,
     onUnauthorizedAccess: () -> Unit = {},
     onNavigateTab: (String) -> Unit = {},
-    onNavigateStocktake: () -> Unit = {}
+    onNavigateStocktake: () -> Unit = {},
+    onOpenProductDetail: (Int) -> Unit = {}
 ) {
     val normalizedRole = userRole.trim().lowercase()
 
@@ -73,29 +77,155 @@ fun DashboardScreen(
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
 
-        // HEADER
-        Column(
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        val unreadCount by NotificationStateHolder.unreadCount.collectAsState()
+        val notificationList by NotificationStateHolder.notifications.collectAsState()
+        var showNotificationDialog by remember { mutableStateOf(false) }
+
+        if (showNotificationDialog) {
+            AlertDialog(
+                onDismissRequest = { showNotificationDialog = false },
+                title = {
+                    Text(
+                        text = "Thông báo",
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    if (notificationList.isEmpty()) {
+                        Text(
+                            text = "Hiện chưa có cảnh báo hàng cận tồn mới.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 320.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            notificationList.forEach { item ->
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(enabled = item.productId != null) {
+                                            showNotificationDialog = false
+                                            item.productId?.let { onOpenProductDetail(it) }
+                                        },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = androidx.compose.ui.graphics.Color(0xFFFFF7ED)
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = item.title,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                color = androidx.compose.ui.graphics.Color(0xFFC2410C)
+                                            )
+                                            Text(
+                                                text = item.receivedAt,
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Text(
+                                            text = item.body,
+                                            fontSize = 12.sp
+                                        )
+                                        if (item.productId != null) {
+                                            Text(
+                                                text = "Chạm để xem chi tiết sản phẩm →",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = androidx.compose.ui.graphics.Color(0xFF1D61E7)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showNotificationDialog = false }) {
+                        Text("Đóng")
+                    }
+                }
+            )
+        }
+
+        // HEADER + BIỂU TƯỢNG QUẢ CHUÔNG CÓ CHẤM ĐỎ (ST-4.03.7)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
         ) {
-            Text(
-                text = "MEGAMART",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = androidx.compose.ui.graphics.Color(0xFF526B9A),
-                letterSpacing = 2.sp
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "MEGAMART",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = androidx.compose.ui.graphics.Color(0xFF526B9A),
+                    letterSpacing = 2.sp
+                )
 
-            Text(
-                text = "Trang chủ",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold
-            )
+                Text(
+                    text = "Trang chủ",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold
+                )
 
-            Text(
-                text = "Tổng quan hoạt động kho hàng",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+                Text(
+                    text = "Tổng quan hoạt động kho hàng",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // Chỉ hiển thị chuông cảnh báo cho Quản lý (Admin)
+            if (normalizedRole == "admin") {
+                IconButton(
+                    onClick = {
+                        NotificationStateHolder.markAllAsRead()
+                        showNotificationDialog = true
+                    }
+                ) {
+                    BadgedBox(
+                        badge = {
+                            if (unreadCount > 0) {
+                                Badge(
+                                    containerColor = androidx.compose.ui.graphics.Color(0xFFDC2626),
+                                    contentColor = androidx.compose.ui.graphics.Color.White
+                                ) {
+                                    Text(
+                                        text = if (unreadCount > 9) "9+" else unreadCount.toString(),
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Notifications,
+                            contentDescription = "Thông báo cảnh báo tồn kho",
+                            modifier = Modifier.size(28.dp),
+                            tint = androidx.compose.ui.graphics.Color(0xFF334155)
+                        )
+                    }
+                }
+            }
         }
 
         // THÔNG TIN NGƯỜI DÙNG

@@ -31,6 +31,10 @@ namespace SupermarketAPI.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("UserId"));
 
+                    b.Property<string>("FcmToken")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<string>("FullName")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -210,11 +214,6 @@ namespace SupermarketAPI.Migrations
 
                     b.Property<decimal>("ImportPrice")
                         .HasColumnType("decimal(18, 2)");
-
-                    b.Property<bool>("IsLowStockWarning")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bit")
-                        .HasDefaultValue(false);
 
                     b.Property<int>("MinStockLevel")
                         .ValueGeneratedOnAdd()

@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     kotlin("plugin.serialization") version "2.2.10"
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -74,6 +75,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.rules)
     implementation(libs.androidx.uiautomator)
+    implementation(libs.firebase.messaging)
     implementation(libs.play.services.games.v2)
 
     // Unit Test

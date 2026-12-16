@@ -60,6 +60,8 @@ fun MainNavigation(
     userRole: String,
     jwtToken: String,
     selectedTab: String = "home",
+    deepLinkProductId: Int? = null,
+    onDeepLinkConsumed: () -> Unit = {},
     onTabSelected: (String) -> Unit = {},
     onAddProductClick: () -> Unit = {},
     onProductClick: (appmobile.example.quan_ly_kho.data.model.product.ProductResponse) -> Unit = {},
@@ -70,6 +72,13 @@ fun MainNavigation(
 ) {val context = LocalContext.current
     var activeReceiptForm by remember { mutableStateOf<String?>(null) }// null | "INBOUND" | "OUTBOUND"
     var selectedProductId by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(deepLinkProductId) {
+        if (deepLinkProductId != null && deepLinkProductId > 0) {
+            selectedProductId = deepLinkProductId
+            onDeepLinkConsumed()
+        }
+    }
 
     // 1. Tạo 1 instance ViewModel duy nhất dùng chung cho cả TransactionsScreen và CreateOutboundReceiptScreen
     val outboundViewModel: CreateOutboundReceiptViewModel = viewModel()
@@ -206,6 +215,9 @@ fun MainNavigation(
                                 // Nếu app chuyển màn bằng selectedTab / onTabSelected:
                                 onTabSelected("stocktake")
                                 // Hoặc nếu dùng NavController thì gọi navController.navigate("stocktake_list")
+                            },
+                            onOpenProductDetail = { prodId ->
+                                selectedProductId = prodId
                             }
                         )
                     }

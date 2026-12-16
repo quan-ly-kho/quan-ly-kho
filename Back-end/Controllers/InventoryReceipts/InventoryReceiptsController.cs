@@ -21,13 +21,16 @@ namespace SupermarketAPI.Controllers.InventoryReceipts
     {
         private readonly MegaMartInventoryDbContext _context;
         private readonly IReceiptCodeGeneratorService _codeGenerator;
+        private readonly IFcmNotificationService? _fcmService;
 
         public InventoryReceiptsController(
             MegaMartInventoryDbContext context,
-            IReceiptCodeGeneratorService codeGenerator)
+            IReceiptCodeGeneratorService codeGenerator,
+            IFcmNotificationService? fcmService = null)
         {
             _context = context;
             _codeGenerator = codeGenerator;
+            _fcmService = fcmService;
         }
 
         /// <summary>
@@ -131,6 +134,40 @@ namespace SupermarketAPI.Controllers.InventoryReceipts
             receipt.UpdatedAt = now;
 
             await _context.SaveChangesAsync();
+
+            // ST-4.03.3: Kiểm tra hàng cận tồn tối thiểu sau khi duyệt phiếu xuất và gửi FCM cho Quản lý
+            if (isOutbound)
+            {
+                var lowStockProducts = products.Values
+                    .Where(p => p.StockQuantity <= p.MinStockLevel)
+                    .ToList();
+
+                if (lowStockProducts.Count > 0)
+                {
+                    var managerTokens = await _context.Users
+                        .AsNoTracking()
+                        .Where(u => u.Status
+                                 && !string.IsNullOrEmpty(u.FcmToken)
+                                 && (u.Role == "Admin"))
+                        .Select(u => u.FcmToken!)
+                        .ToListAsync();
+
+                    if (managerTokens.Count > 0 && _fcmService != null)
+                    {
+                        foreach (var p in lowStockProducts)
+                        {
+                            await _fcmService.SendLowStockAlertAsync(
+                                managerTokens,
+                                p.ProductId,
+                                p.ProductName,
+                                p.Sku,
+                                p.StockQuantity,
+                                p.MinStockLevel
+                            );
+                        }
+                    }
+                }
+            }
 
             return Ok(ApiResponse<object>.SuccessResult(null, $"Đã duyệt phiếu #{receipt.ReceiptCode} thành công!", 200));
         }
@@ -417,7 +454,7 @@ namespace SupermarketAPI.Controllers.InventoryReceipts
                     ));
                 }
                 // BỔ SUNG: Chặn sản phẩm đã ngừng kinh doanh / không hoạt động (Status != 1)
-                if (!product.Status )
+                if (!product.Status)
                 {
                     return BadRequest(ApiResponse<object>.ErrorResult(
                         $"Sản phẩm '{product.ProductName}' ({product.Sku}) đã ngừng hoạt động, không thể lập phiếu xuất!",
