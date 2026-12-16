@@ -31,13 +31,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import appmobile.example.quan_ly_kho.R
-import appmobile.example.quan_ly_kho.ui.features.product.BarcodeScannerDialog
+import appmobile.example.quan_ly_kho.ui.features.product.ContinuousBarcodeScannerDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateOutboundReceiptScreen(
     creatorDisplayName: String = "Nhân viên kho (Nhân viên)",
     onBackClick: () -> Unit,
+    onSwitchToInboundClick: () -> Unit = {},
     onCreateSuccess: (CreatedOutboundInfo) -> Unit = {},
     viewModel: CreateOutboundReceiptViewModel = viewModel()
 ) {
@@ -47,6 +48,8 @@ fun CreateOutboundReceiptScreen(
     val cartItems by viewModel.cartItems.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
     val scanFeedback by viewModel.scanFeedback.collectAsState()
+    val scanStatus by viewModel.scanStatus.collectAsState()
+    val isScanningBarcode by viewModel.isScanningBarcode.collectAsState()
     //bổ sung cho +sp
     var showManualProductDialog by remember { mutableStateOf(false) }
     val availableProducts by viewModel.availableProducts.collectAsState()
@@ -95,12 +98,18 @@ fun CreateOutboundReceiptScreen(
     }
 
     if (showBarcodeScanner) {
-        BarcodeScannerDialog(
-            onBarcodeScanned = { scannedCode ->
-                showBarcodeScanner = false
-                viewModel.addProductByBarcode(scannedCode)
+        ContinuousBarcodeScannerDialog(
+            title = "Quét mã vạch xuất kho",
+            totalScannedQty = cartItems.size,
+            scanStatus = scanStatus,
+            isProcessing = isScanningBarcode,
+            onBarcodeDetected = { scannedCode ->
+                viewModel.addProductByBarcodeContinuous(scannedCode)
             },
-            onDismiss = { showBarcodeScanner = false }
+            onDismiss = {
+                showBarcodeScanner = false
+                viewModel.resetScanStatus()
+            }
         )
     }
 
@@ -125,7 +134,7 @@ fun CreateOutboundReceiptScreen(
                         )
                     }
                     Text(
-                        text = "TẠO PHIẾU XUẤT KHO",
+                        text = "TẠO PHIẾU NHẬP / XUẤT KHO",
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                         color = textDark,
@@ -212,7 +221,66 @@ fun CreateOutboundReceiptScreen(
         ) {
             item { Spacer(modifier = Modifier.height(2.dp)) }
 
-            // CARD 1: THÔNG TIN CHUNG
+            // CARD 1: LOẠI PHIẾU (Segmented Tab)
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = "LOẠI PHIẾU:",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF334155)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(softGrayBg)
+                        ) {
+                            // Tab Phiếu Nhập Kho (inactive)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clickable { onSwitchToInboundClick() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Phiếu Nhập Kho",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = textMuted
+                                )
+                            }
+
+                            // Tab Phiếu Xuất Kho (active)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(primaryBlue),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Phiếu Xuất Kho",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // CARD 2: THÔNG TIN CHUNG
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),

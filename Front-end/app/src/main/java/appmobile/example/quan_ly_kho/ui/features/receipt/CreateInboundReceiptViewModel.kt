@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-
+import appmobile.example.quan_ly_kho.ui.features.product.ContinuousScanStatus
 data class InboundReceiptItemState(
     val productId: Int,
     val sku: String,
@@ -73,6 +73,11 @@ class CreateInboundReceiptViewModel(
     private val _selectedItems = MutableStateFlow<List<InboundReceiptItemState>>(emptyList())
     val selectedItems: StateFlow<List<InboundReceiptItemState>> = _selectedItems.asStateFlow()
 
+    private val _scanStatus = MutableStateFlow<ContinuousScanStatus>(ContinuousScanStatus.Idle)
+    val scanStatus: StateFlow<ContinuousScanStatus> = _scanStatus.asStateFlow()
+
+    private val _isScanningBarcode = MutableStateFlow(false)
+    val isScanningBarcode: StateFlow<Boolean> = _isScanningBarcode.asStateFlow()
     init {
         if (autoLoad) {
             loadInitialData()
@@ -366,5 +371,45 @@ class CreateInboundReceiptViewModel(
             set(Calendar.MILLISECOND, 0)
         }.time
         return !parsedDate.before(today)
+    }
+
+    fun resetScanStatus() {
+        _scanStatus.value = ContinuousScanStatus.Idle
+    }
+
+    fun addProductByBarcodeContinuous(barcode: String) {
+        val cleanCode = barcode.trim()
+        if (cleanCode.isEmpty() || _isScanningBarcode.value) return
+
+        viewModelScope.launch {
+            _isScanningBarcode.value = true
+            try {
+                val response = apiService.getProductByBarcode(cleanCode)
+                if (response.isSuccessful && response.body() != null) {
+                    val product = response.body()!!
+                    val alreadyAdded = _selectedItems.value.any { it.productId == product.id }
+                    if (alreadyAdded) {
+                        _scanStatus.value = ContinuousScanStatus.Success(
+                            "Đã có '${product.name}' trong danh sách (chỉnh số lượng sau khi xong)"
+                        )
+                    } else {
+                        addOrAccumulateProduct(product, quantityToAdd = 1)
+                        _scanStatus.value = ContinuousScanStatus.Success(
+                            "Đã thêm: ${product.name} (${product.sku})"
+                        )
+                    }
+                } else {
+                    _scanStatus.value = ContinuousScanStatus.Error(
+                        "Mã vạch '$cleanCode' không tồn tại hoặc không hợp lệ!"
+                    )
+                }
+            } catch (e: Exception) {
+                _scanStatus.value = ContinuousScanStatus.Error(
+                    "Lỗi tra cứu mã '$cleanCode': ${e.localizedMessage ?: "Lỗi mạng"}"
+                )
+            } finally {
+                _isScanningBarcode.value = false
+            }
+        }
     }
 }

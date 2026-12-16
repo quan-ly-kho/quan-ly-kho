@@ -45,3 +45,15 @@ data class ReceiptDetailResponse(
     @SerializedName("expiryDate") val expiryDate: String? = null,
     @SerializedName("availableStock") val availableStock: Int? = null
 )
+data class ReceiptListItemDto(
+    @SerializedName("id") val id: Long,
+    @SerializedName("receiptCode") val receiptCode: String,
+    @SerializedName("receiptType") val receiptType: String,
+    @SerializedName("status") val status: String,
+    @SerializedName("destinationLocation") val destinationLocation: String? = null,
+    @SerializedName("supplierName") val supplierName: String? = null,
+    @SerializedName("note") val note: String? = null,
+    @SerializedName("totalItems") val totalItems: Int = 0,
+    @SerializedName("totalQuantity") val totalQuantity: Int = 0,
+    @SerializedName("createdByName") val createdByName: String? = null
+)

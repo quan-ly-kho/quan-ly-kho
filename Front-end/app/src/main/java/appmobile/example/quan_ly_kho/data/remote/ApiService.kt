@@ -12,6 +12,7 @@ import appmobile.example.quan_ly_kho.data.model.product.ProductResponse
 import appmobile.example.quan_ly_kho.data.model.product.UpdateMinStockRequest
 import appmobile.example.quan_ly_kho.data.model.receipt.CreateInventoryReceiptRequest
 import appmobile.example.quan_ly_kho.data.model.receipt.InventoryReceiptResponse
+import appmobile.example.quan_ly_kho.data.model.receipt.ReceiptListItemDto
 import appmobile.example.quan_ly_kho.data.model.statistics.ChartStatisticsResponse
 import appmobile.example.quan_ly_kho.data.model.statistics.TopExportedResponse
 import appmobile.example.quan_ly_kho.data.model.statistics.OldestStockResponse
@@ -32,6 +33,7 @@ import retrofit2.http.GET
 import retrofit2.http.Query
 import retrofit2.http.Header
 import retrofit2.http.Multipart
+import retrofit2.http.PATCH
 import retrofit2.http.PUT
 import retrofit2.http.Part
 import retrofit2.http.Path
@@ -140,8 +142,6 @@ interface ApiService {
     @GET("api/v1/products/{id}")
     suspend fun getProductById(@Path("id") id: Int): Response<ProductDetailResponse>
 
-    @GET("api/v1/inventory-receipts")
-    suspend fun getInventoryReceipts(): Response<ApiResponse<List<InventoryReceiptResponse>>>
 
     @GET("api/v1/stocktake-sessions/next-code")
     suspend fun getNextStocktakeCode(): Response<StocktakeSessionItem>
@@ -179,5 +179,13 @@ interface ApiService {
     suspend fun completeStocktakeSession(
         @Path("id") sessionId: Int
     ): Response<StocktakeActionResponse>
+
+    @GET("api/v1/inventory-receipts")
+    suspend fun getInventoryReceipts(): Response<ApiResponse<List<ReceiptListItemDto>>>
+    // Duyệt phiếu nhập/xuất kho
+    @PATCH("api/v1/inventory-receipts/{id}/approve")
+    suspend fun approveInventoryReceipt(
+        @Path("id") id: Long
+    ): Response<ApiResponse<Any>>
 }
 

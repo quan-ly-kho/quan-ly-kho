@@ -1,32 +1,64 @@
 package appmobile.example.quan_ly_kho.ui.features.receipt
 
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -37,48 +69,56 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import appmobile.example.quan_ly_kho.data.local.SessionManager
 import appmobile.example.quan_ly_kho.data.model.product.ProductResponse
-import kotlinx.coroutines.launch
+import appmobile.example.quan_ly_kho.data.model.receipt.InventoryReceiptResponse
+import java.text.NumberFormat
 import java.util.Locale
-
-private val PrimaryBlue = Color(0xFF1D61E7)
-private val ScreenBg = Color(0xFFF6F7F9)
-private val ReadOnlyBg = Color(0xFFF0F1F5)
-private val BorderGray = Color(0xFFE2E5EC)
-private val TextDark = Color(0xFF1A1D26)
-private val TextMuted = Color(0xFF6B7280)
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+import appmobile.example.quan_ly_kho.ui.features.product.ContinuousBarcodeScannerDialog
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateInboundReceiptScreen(
+    creatorDisplayName: String = "Nhân viên kho (Thủ kho)",
     onBackClick: () -> Unit,
-    onSubmitSuccess: () -> Unit,
+    onSwitchToOutboundClick: () -> Unit = {},
+    onCreateSuccess: (InventoryReceiptResponse) -> Unit = {},
     viewModel: CreateInboundReceiptViewModel = viewModel()
 ) {
     val context = LocalContext.current
-
     val uiState by viewModel.uiState.collectAsState()
     val suppliers by viewModel.suppliers.collectAsState()
     val availableProducts by viewModel.availableProducts.collectAsState()
     val isLoadingOptions by viewModel.isLoadingOptions.collectAsState()
     val selectedSupplier by viewModel.selectedSupplier.collectAsState()
-    val destinationLocation by viewModel.destinationLocation.collectAsState()
     val note by viewModel.note.collectAsState()
     val receiptCodes by viewModel.receiptCodes.collectAsState()
     val selectedItems by viewModel.selectedItems.collectAsState()
+    val scanStatus by viewModel.scanStatus.collectAsState()
+    val isScanningBarcode by viewModel.isScanningBarcode.collectAsState()
+    var supplierDropdownExpanded by remember { mutableStateOf(false) }
+    var showBarcodeScanner by remember { mutableStateOf(false) }
+    var showManualAddDialog by remember { mutableStateOf(false) }
+    var editingItem by remember { mutableStateOf<InboundReceiptItemState?>(null) }
 
-    var isInbound by remember { mutableStateOf(true) }
-    var supplierMenuExpanded by remember { mutableStateOf(false) }
-    var showProductPickerDialog by remember { mutableStateOf(false) }
-    var showDiscardConfirmation by remember { mutableStateOf(false) }
-    val receiptType = if (isInbound) "INBOUND" else "OUTBOUND"
-    val autoReceiptCode = receiptCodes[receiptType] ?: if (isInbound) "PNK-..." else "PXK-..."
+    // Bảng màu đồng bộ với CreateOutboundReceiptScreen & Figma
+    val screenBg = Color(0xFFF4F6F9)
+    val primaryBlue = Color(0xFF1D61E7)
+    val softGrayBg = Color(0xFFF1F5F9)
+    val disabledFieldBg = Color(0xFFE9EEF5)
+    val borderGray = Color(0xFFE2E8F0)
+    val textDark = Color(0xFF1E293B)
+    val textMuted = Color(0xFF64748B)
 
-    val creatorDisplay = remember {
-        val name = SessionManager.userName?.takeIf { it.isNotBlank() } ?: "Người dùng"
-        val role = SessionManager.userRole?.takeIf { it.isNotBlank() }
-        if (role != null) "$name ($role)" else name
+    val inboundCode = receiptCodes["INBOUND"] ?: "PNK-Tự động tạo"
+    val canSubmit = selectedSupplier != null &&
+            selectedItems.isNotEmpty() &&
+            selectedItems.all { it.quantity > 0 && it.unitPrice > 0.0 } &&
+            uiState !is CreateInboundUiState.Loading
+
+    LaunchedEffect(Unit) {
+        viewModel.loadNextReceiptCode("INBOUND")
+        if (suppliers.isEmpty() || availableProducts.isEmpty()) {
+            viewModel.loadInitialData()
+        }
     }
 
     LaunchedEffect(uiState) {
@@ -86,11 +126,12 @@ fun CreateInboundReceiptScreen(
             is CreateInboundUiState.Success -> {
                 Toast.makeText(
                     context,
-                    "Đã tạo phiếu ${state.receipt.receiptCode} (${state.receipt.status})",
+                    "Tạo phiếu nhập ${state.receipt.receiptCode} thành công!",
                     Toast.LENGTH_LONG
                 ).show()
+                val created = state.receipt
                 viewModel.resetForm()
-                onSubmitSuccess()
+                onCreateSuccess(created)
             }
             is CreateInboundUiState.Error -> {
                 Toast.makeText(context, state.message, Toast.LENGTH_LONG).show()
@@ -100,92 +141,106 @@ fun CreateInboundReceiptScreen(
         }
     }
 
-    val isSubmitting = uiState is CreateInboundUiState.Loading
-    val totalQuantity = remember(selectedItems) { selectedItems.sumOf { it.quantity } }
-    val totalAmount = remember(selectedItems) { selectedItems.sumOf { it.lineTotal } }
-    val hasUnsavedChanges = selectedSupplier != null ||
-            destinationLocation.isNotBlank() ||
-            note.isNotBlank() ||
-            selectedItems.isNotEmpty()
-
-    val leaveScreen = {
-        viewModel.resetForm()
-        onBackClick()
-    }
-    val requestBack = {
-        if (hasUnsavedChanges) {
-            showDiscardConfirmation = true
-        } else {
-            leaveScreen()
-        }
+    // Dialog quét mã vạch liên tục
+    if (showBarcodeScanner) {
+        ContinuousBarcodeScannerDialog(
+            title = "Quét mã vạch nhập kho",
+            totalScannedQty = selectedItems.size,
+            scanStatus = scanStatus,
+            isProcessing = isScanningBarcode,
+            onBarcodeDetected = { scannedCode ->
+                viewModel.addProductByBarcodeContinuous(scannedCode)
+            },
+            onDismiss = {
+                showBarcodeScanner = false
+                viewModel.resetScanStatus()
+            }
+        )
     }
 
-    BackHandler(enabled = !showDiscardConfirmation) {
-        requestBack()
+    // Dialog chọn sản phẩm thủ công
+    if (showManualAddDialog) {
+        ManualAddInboundProductDialog(
+            products = availableProducts,
+            isLoading = isLoadingOptions,
+            onRefresh = { viewModel.refreshProducts() },
+            onDismiss = { showManualAddDialog = false },
+            onConfirmAdd = { product, qty, price, expiry ->
+                viewModel.addOrAccumulateProduct(
+                    product = product,
+                    quantityToAdd = qty,
+                    unitPrice = price,
+                    expiryDate = expiry
+                )
+                showManualAddDialog = false
+            }
+        )
     }
 
-    LaunchedEffect(isInbound) {
-        viewModel.loadNextReceiptCode(receiptType)
+    // Dialog chỉnh sửa đơn giá nhập / HSD cho sản phẩm đã thêm
+    editingItem?.let { item ->
+        EditInboundItemDialog(
+            item = item,
+            onDismiss = { editingItem = null },
+            onSave = { newPrice, newExpiry ->
+                viewModel.updateItemUnitPrice(item.productId, newPrice)
+                viewModel.updateItemExpiryDate(item.productId, newExpiry)
+                editingItem = null
+            }
+        )
     }
 
     Scaffold(
-        modifier = Modifier.imePadding(),
-        containerColor = ScreenBg,
+        containerColor = screenBg,
         topBar = {
             Surface(color = Color.White, shadowElevation = 1.dp) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                        .height(56.dp)
+                        .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = requestBack) {
+                    IconButton(onClick = onBackClick) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = "Quay lại",
-                            tint = TextDark,
-                            modifier = Modifier.size(28.dp)
+                            tint = textDark,
+                            modifier = Modifier.size(26.dp)
                         )
                     }
                     Text(
                         text = "TẠO PHIẾU NHẬP / XUẤT KHO",
-                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        color = TextDark,
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.Center
+                        fontSize = 16.sp,
+                        color = textDark,
+                        modifier = Modifier.padding(start = 4.dp)
                     )
-                    Spacer(modifier = Modifier.width(48.dp))
                 }
             }
         },
         bottomBar = {
             Surface(
-                color = Color.White,
-                tonalElevation = 4.dp,
-                shadowElevation = 8.dp
+                color = screenBg,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(16.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Button(
-                        onClick = requestBack,
+                        onClick = onBackClick,
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
-                            .testTag("btn_cancel_receipt"),
+                            .height(50.dp),
                         shape = RoundedCornerShape(10.dp),
-                        enabled = !isSubmitting,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFF1F2F6),
-                            contentColor = Color(0xFF374151),
-                            disabledContainerColor = Color(0xFFF1F2F6).copy(alpha = 0.6f),
-                            disabledContentColor = Color(0xFF374151).copy(alpha = 0.5f)
+                            containerColor = Color(0xFFE9EEF5),
+                            contentColor = Color(0xFF475569)
                         ),
                         elevation = ButtonDefaults.buttonElevation(0.dp)
                     ) {
@@ -198,26 +253,28 @@ fun CreateInboundReceiptScreen(
 
                     Button(
                         onClick = { viewModel.submitInboundReceipt() },
+                        enabled = canSubmit,
                         modifier = Modifier
-                            .weight(1.3f)
+                            .weight(1.25f)
                             .height(50.dp)
-                            .testTag("btn_submit_receipt"),
+                            .testTag("btn_submit_inbound"),
                         shape = RoundedCornerShape(10.dp),
-                        enabled = !isSubmitting,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = PrimaryBlue,
-                            contentColor = Color.White
+                            containerColor = primaryBlue,
+                            contentColor = Color.White,
+                            disabledContainerColor = Color(0xFF93C5FD),
+                            disabledContentColor = Color.White
                         )
                     ) {
-                        if (isSubmitting) {
+                        if (uiState is CreateInboundUiState.Loading) {
                             CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
                                 color = Color.White,
-                                modifier = Modifier.size(20.dp),
                                 strokeWidth = 2.dp
                             )
                         } else {
                             Text(
-                                text = "GỬI PHIẾU CHỜ DUYỆT",
+                                text = "GỬI PHIẾU CHỜ\nDUYỆT",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 textAlign = TextAlign.Center,
@@ -232,515 +289,362 @@ fun CreateInboundReceiptScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .imeNestedScroll()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp)
-                .testTag("lazy_column_receipt"),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(vertical = 16.dp)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (isLoadingOptions) {
-                item {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = PrimaryBlue
-                    )
-                }
-            }
+            item { Spacer(modifier = Modifier.height(2.dp)) }
 
-            // 1. LOẠI PHIẾU (Segmented toggle giống ảnh)
+            // CARD 1: LOẠI PHIẾU (Segmented Tab)
             item {
-                SectionCard {
-                    Text(
-                        text = "LOẠI PHIẾU:",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextDark
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFF3F4F6))
-                            .padding(2.dp)
-                    ) {
-                        SegmentTab(
-                            title = "Phiếu Nhập Kho",
-                            selected = isInbound,
-                            onClick = { isInbound = true },
-                            modifier = Modifier.weight(1f)
-                        )
-                        SegmentTab(
-                            title = "Phiếu Xuất Kho",
-                            selected = !isInbound,
-                            onClick = { isInbound = false },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-
-            // 2. THÔNG TIN CHUNG
-            item {
-                SectionCard {
-                    Text(
-                        text = "THÔNG TIN CHUNG:",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextDark
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Mã phiếu (Tự động)
-                    FieldCaption(
-                        text = if (isInbound) "Mã phiếu nhập (Tự động)" else "Mã phiếu xuất (Tự động)"
-                    )
-                    ReadOnlyFieldBox(text = autoReceiptCode)
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Nhà cung cấp (*)
-                    FieldCaption(text = if (isInbound) "Nhà cung cấp (*)" else "Đơn vị nhận (*)")
-                    ExposedDropdownMenuBox(
-                        expanded = supplierMenuExpanded,
-                        onExpandedChange = { supplierMenuExpanded = !supplierMenuExpanded }
-                    ) {
-                        OutlinedTextField(
-                            value = selectedSupplier?.supplierName ?: "",
-                            onValueChange = {},
-                            readOnly = true,
-                            placeholder = {
-                                Text(
-                                    text = "Chọn nhà cung cấp",
-                                    fontSize = 13.sp,
-                                    color = Color(0xFF9CA3AF)
-                                )
-                            },
-                            trailingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = TextMuted
-                                )
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = PrimaryBlue,
-                                unfocusedBorderColor = BorderGray,
-                                focusedContainerColor = Color.White,
-                                unfocusedContainerColor = Color.White
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                .testTag("dropdown_supplier")
-                        )
-
-                        ExposedDropdownMenu(
-                            expanded = supplierMenuExpanded,
-                            onDismissRequest = { supplierMenuExpanded = false },
-                            modifier = Modifier.background(Color.White)
-                        ) {
-                            if (suppliers.isEmpty()) {
-                                DropdownMenuItem(
-                                    text = { Text("Không có dữ liệu nhà cung cấp", fontSize = 13.sp) },
-                                    onClick = { supplierMenuExpanded = false },
-                                    enabled = false
-                                )
-                            } else {
-                                suppliers.forEach { supplier ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(
-                                                    text = supplier.supplierName,
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = TextDark
-                                                )
-                                                if (!supplier.phone.isNullOrBlank()) {
-                                                    Text(
-                                                        text = "SĐT: ${supplier.phone}",
-                                                        fontSize = 11.sp,
-                                                        color = TextMuted
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        onClick = {
-                                            viewModel.selectSupplier(supplier)
-                                            supplierMenuExpanded = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Người lập phiếu
-                    FieldCaption(text = "Người lập phiếu")
-                    ReadOnlyFieldBox(text = creatorDisplay)
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    FieldCaption(
-                        text = if (isInbound) "Vị trí nhập (tuỳ chọn)" else "Vị trí nhận (tuỳ chọn)"
-                    )
-                    OutlinedTextField(
-                        value = destinationLocation,
-                        onValueChange = { viewModel.updateDestinationLocation(it) },
-                        placeholder = {
-                            Text(
-                                text = if (isInbound) "VD: Kho chính - Kệ A1" else "VD: Cửa hàng - Khu vực A",
-                                fontSize = 13.sp,
-                                color = Color(0xFF9CA3AF)
-                            )
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = PrimaryBlue,
-                            unfocusedBorderColor = BorderGray,
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Ghi chú
-                    FieldCaption(text = "Ghi chú")
-                    OutlinedTextField(
-                        value = note,
-                        onValueChange = { viewModel.updateNote(it) },
-                        placeholder = {
-                            Text(
-                                text = "Ví dụ: Hàng giao kèm hóa đơn số 8892",
-                                fontSize = 13.sp,
-                                color = Color(0xFF9CA3AF)
-                            )
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        minLines = 2,
-                        maxLines = 4,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = PrimaryBlue,
-                            unfocusedBorderColor = BorderGray,
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
-            // 3. DANH SÁCH SẢN PHẨM
-            item {
-                SectionCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = "DANH SÁCH SẢN PHẨM:",
+                            text = "LOẠI PHIẾU:",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = TextDark
+                            color = Color(0xFF334155)
                         )
-                        TextButton(
-                            onClick = { showProductPickerDialog = true },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier.testTag("btn_open_product_picker")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
-                                tint = PrimaryBlue,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Chọn SP",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = PrimaryBlue
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Nút Bắt đầu quét mã vạch liên tục (mở dialog chọn/quét sản phẩm)
-                    Button(
-                        onClick = { showProductPickerDialog = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .testTag("btn_scan_barcode_receipt"),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFF3F5F9),
-                            contentColor = PrimaryBlue
-                        ),
-                        elevation = ButtonDefaults.buttonElevation(0.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.QrCodeScanner,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "BẮT ĐẦU QUÉT MÃ VẠCH LIÊN TỤC",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    if (selectedItems.isEmpty()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showProductPickerDialog = true },
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFFFAFBFD),
-                            border = BorderStroke(1.dp, Color(0xFFECEEF3))
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 20.dp, horizontal = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = "Chưa có sản phẩm nào trong phiếu",
-                                    fontSize = 13.sp,
-                                    color = TextMuted
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Nhấn để thêm sản phẩm (chọn trùng sẽ tự cộng dồn)",
-                                    fontSize = 11.sp,
-                                    color = PrimaryBlue
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (selectedItems.isNotEmpty()) {
-                items(selectedItems, key = { it.productId }) { item ->
-                    InboundReceiptItemCard(
-                        item = item,
-                        onIncrement = { viewModel.incrementItemQuantity(item.productId) },
-                        onDecrement = { viewModel.decrementItemQuantity(item.productId) },
-                        onQuantityChange = { qty -> viewModel.updateItemQuantity(item.productId, qty) },
-                        onUnitPriceChange = { price -> viewModel.updateItemUnitPrice(item.productId, price) },
-                        onExpiryChange = { exp -> viewModel.updateItemExpiryDate(item.productId, exp) },
-                        onRemove = { viewModel.removeItem(item.productId) }
-                    )
-                }
-
-                item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFFEEF3FD),
-                        border = BorderStroke(1.dp, PrimaryBlue.copy(alpha = 0.25f))
-                    ) {
+                        Spacer(modifier = Modifier.height(10.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(softGrayBg)
+                        ) {
+                            // Tab Phiếu Nhập Kho (active)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(primaryBlue),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Phiếu Nhập Kho",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+
+                            // Tab Phiếu Xuất Kho (inactive)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clickable { onSwitchToOutboundClick() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Phiếu Xuất Kho",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = textMuted
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // CARD 2: THÔNG TIN CHUNG
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "THÔNG TIN CHUNG:",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF334155)
+                        )
+
+                        // Mã phiếu nhập (Tự động)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Mã phiếu nhập (Tự động)",
+                                fontSize = 12.sp,
+                                color = textMuted
+                            )
+                            OutlinedTextField(
+                                value = inboundCode,
+                                onValueChange = {},
+                                readOnly = true,
+                                enabled = false,
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    disabledContainerColor = disabledFieldBg,
+                                    disabledBorderColor = borderGray,
+                                    disabledTextColor = Color(0xFF475569)
+                                )
+                            )
+                        }
+
+                        // Nhà cung cấp (*)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Nhà cung cấp (*)",
+                                fontSize = 12.sp,
+                                color = textMuted
+                            )
+                            ExposedDropdownMenuBox(
+                                expanded = supplierDropdownExpanded,
+                                onExpandedChange = {
+                                    supplierDropdownExpanded = !supplierDropdownExpanded
+                                }
+                            ) {
+                                OutlinedTextField(
+                                    value = selectedSupplier?.supplierName ?: "Chọn nhà cung cấp...",
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    singleLine = true,
+                                    trailingIcon = {
+                                        ExposedDropdownMenuDefaults.TrailingIcon(
+                                            expanded = supplierDropdownExpanded
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                        .fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = Color.White,
+                                        unfocusedContainerColor = Color.White,
+                                        focusedBorderColor = primaryBlue,
+                                        unfocusedBorderColor = borderGray,
+                                        focusedTextColor = textDark,
+                                        unfocusedTextColor = if (selectedSupplier != null) textDark else textMuted
+                                    )
+                                )
+
+                                ExposedDropdownMenu(
+                                    expanded = supplierDropdownExpanded,
+                                    onDismissRequest = { supplierDropdownExpanded = false }
+                                ) {
+                                    if (suppliers.isEmpty()) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = if (isLoadingOptions) "Đang tải nhà cung cấp..." else "Không có nhà cung cấp",
+                                                    color = textMuted
+                                                )
+                                            },
+                                            onClick = { supplierDropdownExpanded = false }
+                                        )
+                                    } else {
+                                        suppliers.forEach { supplier ->
+                                            DropdownMenuItem(
+                                                text = { Text(supplier.supplierName) },
+                                                onClick = {
+                                                    viewModel.selectSupplier(supplier)
+                                                    supplierDropdownExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Người lập phiếu
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Người lập phiếu",
+                                fontSize = 12.sp,
+                                color = textMuted
+                            )
+                            OutlinedTextField(
+                                value = creatorDisplayName,
+                                onValueChange = {},
+                                readOnly = true,
+                                enabled = false,
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    disabledContainerColor = disabledFieldBg,
+                                    disabledBorderColor = borderGray,
+                                    disabledTextColor = Color(0xFF475569)
+                                )
+                            )
+                        }
+
+                        // Ghi chú
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Ghi chú",
+                                fontSize = 12.sp,
+                                color = textMuted
+                            )
+                            OutlinedTextField(
+                                value = note,
+                                onValueChange = { viewModel.updateNote(it) },
+                                placeholder = {
+                                    Text(
+                                        text = "Ví dụ: Hàng giao kèm hóa đơn số 8892",
+                                        fontSize = 13.sp,
+                                        color = Color(0xFF94A3B8)
+                                    )
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = Color.White,
+                                    unfocusedContainerColor = Color.White,
+                                    focusedBorderColor = primaryBlue,
+                                    unfocusedBorderColor = borderGray
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            // CARD 3: DANH SÁCH SẢN PHẨM
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Tổng: ${selectedItems.size} mặt hàng ($totalQuantity SP)",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextDark
-                            )
-                            Text(
-                                text = String.format(Locale.getDefault(), "%,.0f đ", totalAmount),
-                                fontSize = 14.sp,
+                                text = "DANH SÁCH SẢN PHẨM:",
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = PrimaryBlue
+                                color = Color(0xFF334155)
                             )
+                            TextButton(
+                                onClick = { showManualAddDialog = true },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    tint = primaryBlue,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Chọn thủ công",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = primaryBlue
+                                )
+                            }
+                        }
+
+                        // Nút BẮT ĐẦU QUÉT MÃ VẠCH LIÊN TỤC
+                        OutlinedButton(
+                            onClick = { showBarcodeScanner = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = softGrayBg,
+                                contentColor = primaryBlue
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.QrCodeScanner,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "BẮT ĐẦU QUÉT MÃ VẠCH LIÊN TỤC",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (selectedItems.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(softGrayBg)
+                                    .padding(vertical = 20.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Chưa có sản phẩm nào. Quét mã hoặc chọn thủ công.",
+                                    fontSize = 12.sp,
+                                    color = textMuted
+                                )
+                            }
+                        } else {
+                            selectedItems.forEach { item ->
+                                InboundProductItemCard(
+                                    item = item,
+                                    onIncrement = { viewModel.incrementItemQuantity(item.productId) },
+                                    onDecrement = { viewModel.decrementItemQuantity(item.productId) },
+                                    onEditClick = { editingItem = item },
+                                    onRemoveClick = { viewModel.removeItem(item.productId) }
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-    }
 
-    LaunchedEffect(showProductPickerDialog) {
-        if (showProductPickerDialog) viewModel.refreshProducts()
-    }
-
-    if (showProductPickerDialog) {
-        ProductPickerDialog(
-            products = availableProducts,
-            isLoading = isLoadingOptions,
-            onDismiss = { showProductPickerDialog = false },
-            onSelectProduct = { product ->
-                viewModel.addOrAccumulateProduct(product, quantityToAdd = 1)
-                Toast.makeText(
-                    context,
-                    "Đã thêm/cộng dồn: ${product.name}",
-                    Toast.LENGTH_SHORT
-                ).show()
-                showProductPickerDialog = false
-            }
-        )
-    }
-
-    if (showDiscardConfirmation) {
-        AlertDialog(
-            onDismissRequest = { showDiscardConfirmation = false },
-            title = { Text("Hủy phiếu chưa lưu?") },
-            text = { Text("Thông tin đã nhập sẽ bị mất nếu bạn rời khỏi màn hình này.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDiscardConfirmation = false
-                        leaveScreen()
-                    }
-                ) {
-                    Text("Hủy phiếu")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDiscardConfirmation = false }) {
-                    Text("Tiếp tục nhập")
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun SegmentTab(
-    title: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(7.dp))
-            .background(if (selected) PrimaryBlue else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = title,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (selected) Color.White else TextMuted
-        )
-    }
-}
-
-@Composable
-private fun SectionCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = Color.White,
-        shadowElevation = 0.5.dp
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            content = content
-        )
-    }
-}
-
-@Composable
-private fun FieldCaption(text: String) {
-    Text(
-        text = text,
-        fontSize = 12.sp,
-        color = Color(0xFF4B5563),
-        modifier = Modifier.padding(bottom = 6.dp)
-    )
-}
-
-private fun formatExpiryDateInput(value: String): String {
-    val digits = value.filter { it.isDigit() }.take(8)
-    return buildString {
-        append(digits.take(4))
-        if (digits.length > 4) {
-            append('-')
-            append(digits.substring(4, minOf(6, digits.length)))
-        }
-        if (digits.length > 6) {
-            append('-')
-            append(digits.substring(6))
+            item { Spacer(modifier = Modifier.height(12.dp)) }
         }
     }
 }
 
 @Composable
-private fun ReadOnlyFieldBox(text: String) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        color = ReadOnlyBg,
-        border = BorderStroke(1.dp, BorderGray)
-    ) {
-        Text(
-            text = text,
-            fontSize = 13.sp,
-            color = Color(0xFF374151),
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp)
-        )
-    }
-}
-
-@Composable
-private fun InboundReceiptItemCard(
+private fun InboundProductItemCard(
     item: InboundReceiptItemState,
     onIncrement: () -> Unit,
     onDecrement: () -> Unit,
-    onQuantityChange: (Int) -> Unit,
-    onUnitPriceChange: (Double) -> Unit,
-    onExpiryChange: (String) -> Unit,
-    onRemove: () -> Unit
+    onEditClick: () -> Unit,
+    onRemoveClick: () -> Unit
 ) {
-    val coroutineScope = rememberCoroutineScope()
-    val quantityBringIntoViewRequester = remember(item.productId) { BringIntoViewRequester() }
-    val priceBringIntoViewRequester = remember(item.productId) { BringIntoViewRequester() }
-    val expiryBringIntoViewRequester = remember(item.productId) { BringIntoViewRequester() }
-
-    var priceText by remember(item.productId) {
-        mutableStateOf(if (item.unitPrice > 0) item.unitPrice.toLong().toString() else "0")
-    }
-    var expiryText by remember(item.productId) {
-        mutableStateOf(item.expiryDate ?: "")
-    }
+    val currencyFormatter = remember { NumberFormat.getInstance(Locale("vi", "VN")) }
+    val formattedPrice = "${currencyFormatter.format(item.unitPrice)} đ"
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, Color(0xFFECEEF3)),
-        shadowElevation = 0.5.dp
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onEditClick() },
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFFF8FAFC),
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // Hàng 1: Tên sản phẩm (SKU) + HSD + nút xóa
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -750,31 +654,36 @@ private fun InboundReceiptItemCard(
                     text = "${item.productName} (${item.sku})",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = TextDark,
+                    color = Color(0xFF1E293B),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+
                 Spacer(modifier = Modifier.width(8.dp))
+
                 Text(
-                    text = if (expiryText.isNotBlank()) "HSD: $expiryText" else "Tồn: ${item.availableStock}",
+                    text = "HSD: ${item.expiryDate ?: "Chưa nhập"}",
                     fontSize = 11.sp,
-                    color = TextMuted
+                    color = Color(0xFF64748B)
                 )
+
                 IconButton(
-                    onClick = onRemove,
-                    modifier = Modifier.size(28.dp)
+                    onClick = onRemoveClick,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .padding(start = 4.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Xoá sản phẩm",
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(18.dp)
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Xóa sản phẩm",
+                        tint = Color(0xFF94A3B8),
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
 
-            // Hàng số lượng (- [qty] +) và nhãn "Số lượng" giống mẫu
+            // Hàng 2: Bộ tăng giảm số lượng (-) [qty] (+) và nhãn "Số lượng"
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -787,71 +696,50 @@ private fun InboundReceiptItemCard(
                     Surface(
                         onClick = onDecrement,
                         shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFFF1F3F6),
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("btn_dec_qty")
+                        color = Color(0xFFE2E8F0),
+                        modifier = Modifier.size(28.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Remove,
-                                contentDescription = "Giảm số lượng",
-                                tint = TextDark,
-                                modifier = Modifier.size(16.dp)
+                            Text(
+                                text = "−",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = Color(0xFF334155)
                             )
                         }
                     }
 
-                    OutlinedTextField(
-                        value = item.quantity.toString(),
-                        onValueChange = { value ->
-                            val parsed = value.filter { it.isDigit() }.toIntOrNull()
-                            if (parsed != null && parsed > 0) {
-                                onQuantityChange(parsed)
-                            }
-                        },
-                        singleLine = true,
-                        textStyle = LocalTextStyle.current.copy(
-                            textAlign = TextAlign.Center,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = TextDark
-                        ),
+                    Surface(
                         shape = RoundedCornerShape(6.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = PrimaryBlue,
-                            unfocusedBorderColor = BorderGray,
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .bringIntoViewRequester(quantityBringIntoViewRequester)
-                            .onFocusChanged { focusState ->
-                                if (focusState.isFocused) {
-                                    coroutineScope.launch {
-                                        quantityBringIntoViewRequester.bringIntoView()
-                                    }
-                                }
-                            }
-                            .width(64.dp)
-                            .testTag("input_qty")
-                    )
+                        color = Color.White,
+                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                        modifier = Modifier.height(28.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = item.quantity.toString(),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF1E293B)
+                            )
+                        }
+                    }
 
                     Surface(
                         onClick = onIncrement,
                         shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFFF1F3F6),
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("btn_inc_qty")
+                        color = Color(0xFFE2E8F0),
+                        modifier = Modifier.size(28.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = "Tăng số lượng",
-                                tint = TextDark,
-                                modifier = Modifier.size(16.dp)
+                            Text(
+                                text = "+",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = Color(0xFF334155)
                             )
                         }
                     }
@@ -860,88 +748,27 @@ private fun InboundReceiptItemCard(
                 Text(
                     text = "Số lượng",
                     fontSize = 12.sp,
-                    color = TextMuted
+                    color = Color(0xFF64748B)
                 )
             }
 
-            // Đơn giá nhập & HSD / Thành tiền
+            // Hàng 3: Đơn giá nhập (bấm vào thẻ để chỉnh sửa giá/HSD)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
-                    value = priceText,
-                    onValueChange = { value ->
-                        val numericValue = value.filter(Char::isDigit)
-                        priceText = numericValue
-                        onUnitPriceChange(numericValue.toDoubleOrNull() ?: 0.0)
-                    },
-                    label = { Text("Đơn giá nhập", fontSize = 11.sp) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(8.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PrimaryBlue,
-                        unfocusedBorderColor = BorderGray
-                    ),
-                    modifier = Modifier
-                        .bringIntoViewRequester(priceBringIntoViewRequester)
-                        .onFocusChanged { focusState ->
-                            if (focusState.isFocused) {
-                                coroutineScope.launch {
-                                    priceBringIntoViewRequester.bringIntoView()
-                                }
-                            }
-                        }
-                        .weight(1f)
-                        .testTag("input_unit_price")
-                )
-
-                OutlinedTextField(
-                    value = expiryText,
-                    onValueChange = { value ->
-                        val formattedDate = formatExpiryDateInput(value)
-                        expiryText = formattedDate
-                        onExpiryChange(formattedDate)
-                    },
-                    label = { Text("HSD", fontSize = 11.sp) },
-                    placeholder = { Text("YYYY-MM-DD", fontSize = 11.sp) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PrimaryBlue,
-                        unfocusedBorderColor = BorderGray
-                    ),
-                    modifier = Modifier
-                        .bringIntoViewRequester(expiryBringIntoViewRequester)
-                        .onFocusChanged { focusState ->
-                            if (focusState.isFocused) {
-                                coroutineScope.launch {
-                                    expiryBringIntoViewRequester.bringIntoView()
-                                }
-                            }
-                        }
-                        .width(120.dp)
-                        .testTag("input_expiry_date")
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
                 Text(
-                    text = "Đơn giá nhập: ${String.format(Locale.getDefault(), "%,.0f đ", item.unitPrice)}",
+                    text = "Đơn giá nhập: $formattedPrice",
                     fontSize = 12.sp,
-                    color = Color(0xFF374151)
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFF334155)
                 )
                 Text(
-                    text = "Thành tiền: ${String.format(Locale.getDefault(), "%,.0f đ", item.lineTotal)}",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = PrimaryBlue
+                    text = "Sửa giá / HSD",
+                    fontSize = 11.sp,
+                    color = Color(0xFF1D61E7),
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }
@@ -949,13 +776,18 @@ private fun InboundReceiptItemCard(
 }
 
 @Composable
-private fun ProductPickerDialog(
+private fun ManualAddInboundProductDialog(
     products: List<ProductResponse>,
     isLoading: Boolean,
+    onRefresh: () -> Unit,
     onDismiss: () -> Unit,
-    onSelectProduct: (ProductResponse) -> Unit
+    onConfirmAdd: (ProductResponse, Int, Double, String?) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    var selectedProduct by remember { mutableStateOf<ProductResponse?>(null) }
+    var qtyText by remember { mutableStateOf("1") }
+    var priceText by remember { mutableStateOf("") }
+    var expiryText by remember { mutableStateOf("") }
 
     val filteredProducts = remember(products, searchQuery) {
         if (searchQuery.isBlank()) products
@@ -967,111 +799,197 @@ private fun ProductPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color.White,
         title = {
             Text(
-                text = "Chọn sản phẩm nhập kho",
+                text = if (selectedProduct == null) "Chọn sản phẩm nhập kho" else "Chi tiết nhập hàng",
                 fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                color = TextDark
+                fontSize = 16.sp
             )
         },
         text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 380.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Tìm theo tên hoặc SKU...", fontSize = 13.sp) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(8.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PrimaryBlue,
-                        unfocusedBorderColor = BorderGray
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("input_search_product_dialog")
-                )
-
-                if (isLoading) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(100.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = PrimaryBlue)
-                    }
-                } else if (filteredProducts.isEmpty()) {
-                    Text(
-                        text = "Không tìm thấy sản phẩm phù hợp",
-                        fontSize = 13.sp,
-                        color = TextMuted,
-                        modifier = Modifier.padding(vertical = 12.dp)
+            if (selectedProduct == null) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Tìm tên hoặc mã SKU...", fontSize = 13.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(filteredProducts, key = { it.id }) { product ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFFFAFBFD),
-                                border = BorderStroke(1.dp, Color(0xFFECEEF3)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onSelectProduct(product) }
-                                    .testTag("item_product_picker")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+
+                    if (isLoading) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    } else if (filteredProducts.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("Không tìm thấy sản phẩm", color = Color.Gray, fontSize = 13.sp)
+                            TextButton(onClick = onRefresh) {
+                                Text("Tải lại danh sách")
+                            }
+                        }
+                    } else {
+                        LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
+                            items(filteredProducts, key = { it.id }) { prod ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            selectedProduct = prod
+                                            priceText = if (prod.importPrice > 0) {
+                                                prod.importPrice.toLong().toString()
+                                            } else ""
+                                        }
+                                        .padding(vertical = 8.dp)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = product.name,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = TextDark,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "SKU: ${product.sku} • Tồn: ${product.stock}",
-                                            fontSize = 11.sp,
-                                            color = TextMuted
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Giá nhập: ${
-                                            String.format(
-                                                Locale.getDefault(),
-                                                "%,.0f đ",
-                                                product.importPrice
-                                            )
-                                        }",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = PrimaryBlue
+                                        text = "${prod.name} (${prod.sku})",
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp
+                                    )
+                                    Text(
+                                        text = "Tồn hiện tại: ${prod.stock} • Giá nhập gợi ý: ${prod.importPrice.toLong()} đ",
+                                        fontSize = 11.sp,
+                                        color = Color.Gray
                                     )
                                 }
+                                HorizontalDivider()
                             }
                         }
                     }
                 }
+            } else {
+                val prod = selectedProduct!!
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${prod.name} (${prod.sku})",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    OutlinedTextField(
+                        value = qtyText,
+                        onValueChange = { qtyText = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Số lượng nhập (*)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = priceText,
+                        onValueChange = { priceText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("Đơn giá nhập (VNĐ) (*)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = expiryText,
+                        onValueChange = { expiryText = it },
+                        label = { Text("Hạn sử dụng (YYYY-MM-DD)") },
+                        placeholder = { Text("Ví dụ: 2027-12-31") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         },
         confirmButton = {
+            if (selectedProduct != null) {
+                Button(
+                    onClick = {
+                        val qty = qtyText.toIntOrNull() ?: 0
+                        val price = priceText.toDoubleOrNull() ?: 0.0
+                        if (qty > 0 && price > 0.0) {
+                            onConfirmAdd(
+                                selectedProduct!!,
+                                qty,
+                                price,
+                                expiryText.trim().ifBlank { null }
+                            )
+                        }
+                    }
+                ) {
+                    Text("Thêm vào phiếu")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    if (selectedProduct != null) selectedProduct = null else onDismiss()
+                }
+            ) {
+                Text(if (selectedProduct != null) "Quay lại" else "Đóng")
+            }
+        }
+    )
+}
+
+@Composable
+private fun EditInboundItemDialog(
+    item: InboundReceiptItemState,
+    onDismiss: () -> Unit,
+    onSave: (Double, String?) -> Unit
+) {
+    var priceText by remember {
+        mutableStateOf(if (item.unitPrice > 0) item.unitPrice.toLong().toString() else "")
+    }
+    var expiryText by remember { mutableStateOf(item.expiryDate.orEmpty()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Cập nhật ${item.productName}",
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = priceText,
+                    onValueChange = { priceText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text("Đơn giá nhập (VNĐ)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = expiryText,
+                    onValueChange = { expiryText = it },
+                    label = { Text("Hạn sử dụng (YYYY-MM-DD)") },
+                    placeholder = { Text("Ví dụ: 2027-12-31") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val price = priceText.toDoubleOrNull() ?: 0.0
+                    if (price > 0) {
+                        onSave(price, expiryText.trim().ifBlank { null })
+                    }
+                }
+            ) {
+                Text("Lưu")
+            }
+        },
+        dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Đóng", color = PrimaryBlue, fontWeight = FontWeight.SemiBold)
+                Text("Hủy")
             }
         }
     )
