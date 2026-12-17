@@ -40,7 +40,32 @@ import appmobile.example.quan_ly_kho.ui.features.stocktake.StocktakeCountScreen
 import kotlinx.coroutines.launch
 import appmobile.example.quan_ly_kho.data.model.receipt.ReceiptListItemDto
 import android.widget.Toast
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.platform.LocalContext
+import appmobile.example.quan_ly_kho.ui.features.receipt.ReceiptDetailApprovalScreen
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import appmobile.example.quan_ly_kho.data.model.receipt.ReceiptSampleItem
+
 private data class BottomNavItem(
     val key: String,
     val title: String,
@@ -86,11 +111,25 @@ fun MainNavigation(
     val coroutineScope = rememberCoroutineScope()
     var receipts by remember { mutableStateOf<List<ReceiptSampleItem>>(emptyList()) }
     var isLoadingReceipts by remember { mutableStateOf(false) }
+// State điều hướng sang màn hình Chi tiết phiếu duyệt (ST-3.04.6)
+    var selectedReceiptId by remember { mutableStateOf<Long?>(null) }
 
+    // State bộ lọc danh sách phiếu (ST-3.04.1 & ST-3.04.5)
+    var filterType by remember { mutableStateOf("ALL") }       // "ALL" | "INBOUND" | "OUTBOUND"
+    var filterStatus by remember { mutableStateOf("ALL") }     // "ALL" | "PENDING" | "APPROVED" | "REJECTED"
+    var filterCreator by remember { mutableStateOf("") }       // Lọc theo tên người tạo hoặc mã phiếu
+    var selectedCreatorFilter by remember { mutableStateOf("ALL") }
     fun refreshReceipts() {
         coroutineScope.launch {
+            isLoadingReceipts = true
             try {
-                val response = RetrofitClient.apiService.getInventoryReceipts()
+                val typeParam = if (filterType == "ALL") null else filterType
+                val statusParam = if (filterStatus == "ALL") null else filterStatus
+
+                val response = RetrofitClient.apiService.getInventoryReceipts(
+                    receiptType = typeParam,
+                    status = statusParam
+                )
                 if (response.isSuccessful && response.body()?.success == true) {
                     val list = response.body()?.data ?: emptyList()
                     receipts = list.map { dto ->
@@ -101,12 +140,19 @@ fun MainNavigation(
                             } else {
                                 "Xuất hàng ra ${dto.destinationLocation ?: "quầy kệ"}"
                             }
+                        // Trong refreshReceipts() của MainNavigation.kt:
                         ReceiptSampleItem(
                             dbId = dto.id,
                             id = dto.receiptCode,
-                            type = if (isInbound) "Phiếu nhập kho" else "Phiếu xuất kho",
+                            type = if (isInbound) "Phiếu Nhập Kho" else "Phiếu Xuất Kho",
                             description = desc,
                             quantity = dto.totalQuantity,
+                            totalItems = dto.totalItems,
+                            partnerOrLocation = if (isInbound) {
+                                dto.supplierName ?: "Nhà cung cấp"
+                            } else {
+                                dto.destinationLocation ?: "Quầy nhận"
+                            },
                             createdBy = dto.createdByName ?: "Nhân viên kho",
                             status = dto.status
                         )
@@ -114,10 +160,12 @@ fun MainNavigation(
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
+            } finally {
+                isLoadingReceipts = false
             }
         }
     }
-    LaunchedEffect(jwtToken, selectedTab) {
+    LaunchedEffect(jwtToken, selectedTab, filterType, filterStatus) {
         if (jwtToken.isNotBlank() && (receipts.isEmpty() || selectedTab == "transactions")) {
             refreshReceipts()
         }
@@ -161,14 +209,43 @@ fun MainNavigation(
             }
         )
     } else if (activeReceiptForm == "OUTBOUND") {
+        val canCreateInbound = userRole.equals("ADMIN", ignoreCase = true) ||
+                userRole.equals("MANAGER", ignoreCase = true) ||
+                userRole.contains("Quản lý", ignoreCase = true) ||
+                userRole.equals("WAREHOUSE", ignoreCase = true) ||
+                userRole.equals("STOREKEEPER", ignoreCase = true) ||
+                userRole.contains("Thủ kho", ignoreCase = true)
+
         CreateOutboundReceiptScreen(
+            creatorDisplayName = "$userName ($userRole)",
             viewModel = outboundViewModel,
             onBackClick = {
                 activeReceiptForm = null
             },
-            onCreateSuccess = { _ -> // (Giữ nguyên số tham số theo chữ ký hàm CreateOutboundReceiptScreen hiện tại của bạn)
+            onSwitchToInboundClick = {
+                if (canCreateInbound) {
+                    activeReceiptForm = "INBOUND"
+                } else {
+                    Toast.makeText(
+                        context,
+                        "Nhân viên chỉ có quyền tạo phiếu xuất kho!",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            onCreateSuccess = { _ ->
                 activeReceiptForm = null
                 onTabSelected("transactions")
+                refreshReceipts()
+            }
+        )
+    }else if (selectedReceiptId != null) {
+        ReceiptDetailApprovalScreen(
+            receiptId = selectedReceiptId!!,
+            userRole = userRole,
+            onBackClick = { selectedReceiptId = null },
+            onActionCompleted = {
+                selectedReceiptId = null
                 refreshReceipts()
             }
         )
@@ -234,9 +311,27 @@ fun MainNavigation(
 
                     "transactions" -> {
                         // ST-1.02.4 & ST-1.02.5: Màn hình Giao dịch với các nút "Duyệt phiếu", "Xem báo cáo"
+                        val displayedReceipts = remember(receipts, filterCreator) {
+                            if (filterCreator.isBlank()) receipts
+                            else receipts.filter {
+                                it.createdBy.contains(filterCreator.trim(), ignoreCase = true) ||
+                                        it.id.contains(filterCreator.trim(), ignoreCase = true)
+                            }
+                        }
                         TransactionsScreen(
                             receipts = receipts,
                             userRole = userRole,
+                            selectedType = filterType,
+                            onTypeSelected = { filterType = it },
+                            selectedStatus = filterStatus,
+                            onStatusSelected = { filterStatus = it },
+                            selectedCreatorFilter = selectedCreatorFilter,
+                            onCreatorFilterSelected = { selectedCreatorFilter = it },
+                            searchQuery = filterCreator,
+                            onSearchQueryChange = { filterCreator = it },
+                            onReceiptClick = { dbId ->
+                                if (dbId > 0L) selectedReceiptId = dbId
+                            },
                             onCreateInboundClick = {
                                 inboundViewModel.resetForm()
                                 activeReceiptForm = "INBOUND"
@@ -244,35 +339,10 @@ fun MainNavigation(
                             onCreateOutboundClick = {
                                 outboundViewModel.resetForm()
                                 activeReceiptForm = "OUTBOUND"
-                            },
-                            onApproveReceipt = { receiptCode ->
-                                val target = receipts.firstOrNull { it.id == receiptCode }
-                                if (target != null && target.dbId > 0L) {
-                                    coroutineScope.launch {
-                                        try {
-                                            val res = RetrofitClient.apiService.approveInventoryReceipt(target.dbId)
-                                            if (res.isSuccessful && res.body()?.success == true) {
-                                                Toast.makeText(
-                                                    context,
-                                                    "Duyệt phiếu #$receiptCode thành công!",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                                refreshReceipts()
-                                            } else {
-                                                val err = res.body()?.message ?: "Duyệt phiếu thất bại!"
-                                                Toast.makeText(context, err, Toast.LENGTH_LONG).show()
-                                            }
-                                        } catch (e: Exception) {
-                                            Toast.makeText(
-                                                context,
-                                                "Lỗi kết nối: ${e.localizedMessage}",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                    }
-                                }
                             }
                         )
+
+
                     }
 
                     "settings" -> {
@@ -319,15 +389,8 @@ fun MainNavigation(
         }
     }
 }
-private data class ReceiptSampleItem(
-    val dbId: Long = 0L,
-    val id: String,
-    val type: String,
-    val description: String,
-    val quantity: Int,
-    val createdBy: String,
-    var status: String
-)
+
+
 
 // =====================================================
 // MÀN HÌNH GIAO DỊCH (KIỂM SOÁT DUYỆT PHIẾU & XEM BÁO CÁO)
@@ -337,186 +400,415 @@ private data class ReceiptSampleItem(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 
-private fun TransactionsScreen(
-    userRole: String,
+fun TransactionsScreen(
     receipts: List<ReceiptSampleItem>,
-    onApproveReceipt: (String) -> Unit,
+    userRole: String,
+    selectedType: String = "ALL",
+    onTypeSelected: (String) -> Unit = {},
+    selectedStatus: String = "ALL",
+    onStatusSelected: (String) -> Unit = {},
+    selectedCreatorFilter: String = "ALL",
+    onCreatorFilterSelected: (String) -> Unit = {},
+    searchQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {},
+    onReceiptClick: (Long) -> Unit = {},
     onCreateInboundClick: () -> Unit = {},
     onCreateOutboundClick: () -> Unit = {},
-    onResetOutboundForm: () -> Unit = {},
-    // Thêm tham số vào composable màn hình giao dịch:
-    onUnauthorizedAccess: () -> Unit = {},
-    onLogout: () -> Unit = {}
+    onBackClick: (() -> Unit)? = null
 ) {
-    val context = LocalContext.current
-    val canApprove = UserRole.canApproveReceipt(userRole)
-    val canViewReport = UserRole.canViewReports(userRole)
+    var showSearchBar by remember { mutableStateOf(searchQuery.isNotEmpty()) }
+
+
+    // Danh sách người tạo trích xuất động từ danh sách phiếu để đổ vào dropdown "Người tạo"
+    val creatorOptions = remember(receipts) {
+        val names = receipts.map { it.createdBy }.filter { it.isNotBlank() }.distinct()
+        listOf("ALL" to "Tất cả") + names.map { it to it }
+    }
+
+    // Lọc thêm theo dropdown Người tạo trên UI (nếu chọn cụ thể 1 người)
+    val finalReceipts = remember(receipts, selectedCreatorFilter) {
+        if (selectedCreatorFilter == "ALL") receipts
+        else receipts.filter { it.createdBy.equals(selectedCreatorFilter, ignoreCase = true) }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .background(Color(0xFFF8FAFC))
     ) {
-        // HEADER
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
+        // 1. TOP BAR: < DANH SÁCH PHIẾU GIAO DỊCH [Kính lúp]
+        CenterAlignedTopAppBar(
+            title = {
                 Text(
-                    text = "Giao Dịch Kho",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
+                    text = "DANH SÁCH PHIẾU GIAO DỊCH",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFF0F172A)
                 )
-                Text(
-                    text = "Quản lý và phê duyệt các phiếu nhập/xuất",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            // ST-1.02.4 & ST-1.02.5: NÚT "XEM BÁO CÁO"
-            OutlinedButton(
-                onClick = {
-                    if (canViewReport) {
-                        Toast.makeText(context, "Mở báo cáo thống kê giao dịch...", Toast.LENGTH_SHORT).show()
-                    } else {
-                        onUnauthorizedAccess()
+            },
+            navigationIcon = {
+                if (onBackClick != null) {
+                    IconButton(onClick = onBackClick) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Quay lại",
+                            tint = Color(0xFF0F172A)
+                        )
                     }
-                },
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = if (canViewReport) MaterialTheme.colorScheme.primary else Color(0xFF94A3B8)
-                ),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text(
-                    text = if (canViewReport) "▥ Xem báo cáo" else "🔒 Xem báo cáo",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
+                }
+            },
+            actions = {
+                IconButton(onClick = {
+                    showSearchBar = !showSearchBar
+                    if (!showSearchBar) onSearchQueryChange("")
+                }) {
+                    Icon(
+                        imageVector = if (showSearchBar) Icons.Default.Close else Icons.Default.Search,
+                        contentDescription = "Tìm kiếm",
+                        tint = Color(0xFF0F172A)
+                    )
+                }
+            },
+            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.White)
+        )
+
+        // Thanh tìm kiếm mở rộng khi bấm icon kính lúp góc phải trên
+        AnimatedVisibility(visible = showSearchBar) {
+            Surface(color = Color.White, modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = {
+                        Text(
+                            "Nhập mã phiếu (PNK..., PXK...) hoặc tên...",
+                            fontSize = 13.sp
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchQueryChange("") }) {
+                                Icon(Icons.Default.Close, contentDescription = "Xóa")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
         }
 
-        HorizontalDivider()
+        // 2. KHU VỰC BỘ LỌC TÌM KIẾM (2 hàng dropdown đúng theo mockup)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "BỘ LỌC TÌM KIẾM:",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF475569)
+            )
 
+            // Hàng 1: Loại phiếu + Trạng thái
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                FilterDropdownBox(
+                    prefix = "Loại phiếu: ",
+                    selectedKey = selectedType,
+                    options = listOf(
+                        "ALL" to "Tất cả",
+                        "INBOUND" to "Phiếu Nhập",
+                        "OUTBOUND" to "Phiếu Xuất"
+                    ),
+                    onSelected = onTypeSelected,
+                    modifier = Modifier.weight(1f)
+                )
+
+                FilterDropdownBox(
+                    prefix = "Trạng thái: ",
+                    selectedKey = selectedStatus,
+                    options = listOf(
+                        "ALL" to "Tất cả",
+                        "PENDING" to "Chờ duyệt",
+                        "APPROVED" to "Đã duyệt",
+                        "REJECTED" to "Từ chối"
+                    ),
+                    onSelected = onStatusSelected,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Hàng 2: Người tạo (Full width)
+            FilterDropdownBox(
+                prefix = "Người tạo: ",
+                selectedKey = selectedCreatorFilter,
+                options = creatorOptions,
+                onSelected = onCreatorFilterSelected,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        // 3. TIÊU ĐỀ SỐ LƯỢNG: "Danh sách (X phiếu)"
         Text(
-            text = "Danh sách phiếu cần xử lý",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
+            text = "Danh sách (${finalReceipts.size} phiếu)",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF0F172A),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
         )
 
+        // 4. DANH SÁCH THẺ PHIẾU
         LazyColumn(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(receipts, key = { it.id }) { receipt ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+            if (finalReceipts.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 40.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${receipt.type} #${receipt.id}",
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.titleSmall
-                            )
-
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (receipt.status == "APPROVED") Color(0xFFD1FAE5) else Color(0xFFFEF3C7)
-                            ) {
-                                Text(
-                                    text = if (receipt.status == "APPROVED") "ĐÃ DUYỆT" else "CHỜ DUYỆT",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (receipt.status == "APPROVED") Color(0xFF0F5132) else Color(0xFF854D0E),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-
                         Text(
-                            text = receipt.description,
-                            style = MaterialTheme.typography.bodyMedium
+                            text = "Không có phiếu giao dịch nào phù hợp",
+                            color = Color(0xFF64748B),
+                            fontSize = 14.sp
                         )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Số lượng: ${receipt.quantity} SP",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "Tạo bởi: ${receipt.createdBy}",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        if (receipt.status == "PENDING") {
-                            Spacer(modifier = Modifier.height(4.dp))
-
-                            Button(
-                                onClick = {
-                                    if (canApprove) {
-                                        onApproveReceipt(receipt.id)
-                                        Toast.makeText(context, "Duyệt phiếu #${receipt.id} thành công!", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        onUnauthorizedAccess()
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (canApprove) Color(0xFF16A34A) else Color(0xFFCBD5E1),
-                                    contentColor = if (canApprove) Color.White else Color(0xFF64748B)
-                                )
-                            ) {
-                                Text(
-                                    text = if (canApprove) "✔ Duyệt phiếu" else "🔒 Duyệt phiếu (Cần quyền Quản lý)",
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
                     }
+                }
+            } else {
+                items(finalReceipts, key = { "${it.dbId}_${it.id}" }) { receipt ->
+                    ReceiptTransactionCard(
+                        receipt = receipt,
+                        onClick = { onReceiptClick(receipt.dbId) }
+                    )
                 }
             }
         }
 
-        // NÚT "+ Tạo Phiếu Nhập / Xuất Mới" NẰM NGAY TRÊN TASKBAR
-        Button(
-            onClick = { onResetOutboundForm()
-                onCreateOutboundClick() },
+        // 5. NÚT HÀNH ĐỘNG DƯỚI CÙNG: "+ Tạo Phiếu Nhập / Xuất Mới"
+        val canCreateInbound = remember(userRole) {
+            userRole.equals("ADMIN", ignoreCase = true) ||
+                    userRole.equals("MANAGER", ignoreCase = true) ||
+                    userRole.contains("Quản lý", ignoreCase = true) ||
+                    userRole.equals("WAREHOUSE", ignoreCase = true) ||
+                    userRole.equals("STOREKEEPER", ignoreCase = true) ||
+                    userRole.contains("Thủ kho", ignoreCase = true)
+        }
+
+        val createButtonText = if (canCreateInbound) {
+            "Tạo Phiếu Nhập / Xuất Mới"
+        } else {
+            "Tạo Phiếu Xuất Kho Mới"
+        }
+        Surface(
+            color = Color.White,
+            shadowElevation = 4.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Button(
+                onClick = {
+                    if (canCreateInbound) {
+                        onCreateInboundClick()  // Admin, Manager, Thủ kho: vào thẳng form (tự chuyển 2 tab Nhập/Xuất)
+                    } else {
+                        onCreateOutboundClick() // Staff: vào thẳng form Xuất kho
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .height(48.dp),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF1D63DC),
+                    contentColor = Color.White
+                )
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = createButtonText,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+
+    }
+}
+@Composable
+private fun FilterDropdownBox(
+    prefix: String,
+    selectedKey: String,
+    options: List<Pair<String, String>>,
+    onSelected: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedLabel = options.firstOrNull { it.first == selectedKey }?.second ?: "Tất cả"
+
+    Box(modifier = modifier) {
+        Surface(
+            onClick = { expanded = true },
+            shape = RoundedCornerShape(8.dp),
+            color = Color(0xFFF1F5F9),
+            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "$prefix$selectedLabel",
+                    fontSize = 12.5.sp,
+                    color = Color(0xFF334155),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = Color(0xFF64748B),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            options.forEach { (key, label) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = label,
+                            fontWeight = if (key == selectedKey) FontWeight.Bold else FontWeight.Normal,
+                            color = if (key == selectedKey) Color(0xFF1D63DC) else Color(0xFF1E293B)
+                        )
+                    },
+                    onClick = {
+                        onSelected(key)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReceiptTransactionCard(
+    receipt: ReceiptSampleItem,
+    onClick: () -> Unit
+) {
+    val isInbound = receipt.type.contains("Nhập", ignoreCase = true)
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF1D61E7),
-                contentColor = Color.White
-            )
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Text(
-                text = "+   Tạo Phiếu Nhập / Xuất Mới",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
+            // Dòng 1: Mã phiếu + Badge Trạng thái
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = receipt.id,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFF0F172A)
+                )
+                ReceiptStatusPill(status = receipt.status)
+            }
+
+            Spacer(Modifier.height(2.dp))
+
+            // Dòng 2: Loại: Phiếu Nhập Kho / Phiếu Xuất Kho
+            LabeledBoldLine(label = "Loại: ", value = receipt.type)
+
+            // Dòng 3: Người tạo: Nguyễn Văn A (Thủ kho)
+            LabeledBoldLine(label = "Người tạo: ", value = receipt.createdBy)
+
+            // Dòng 4: Đối tác (nếu Nhập) hoặc Quầy nhận (nếu Xuất)
+            LabeledBoldLine(
+                label = if (isInbound) "Đối tác: " else "Quầy nhận: ",
+                value = receipt.partnerOrLocation.ifBlank { receipt.description }
             )
+
+            // Dòng 5: Số lượng: 2 mặt hàng (150 sp)
+            val itemCountText = if (receipt.totalItems > 0) {
+                "${receipt.totalItems} mặt hàng (${receipt.quantity} sp)"
+            } else {
+                "${receipt.quantity} sp"
+            }
+            LabeledBoldLine(label = "Số lượng: ", value = itemCountText)
         }
+    }
+}
+
+@Composable
+private fun LabeledBoldLine(label: String, value: String) {
+    Text(
+        text = buildAnnotatedString {
+            withStyle(SpanStyle(color = Color(0xFF64748B), fontWeight = FontWeight.Normal)) {
+                append(label)
+            }
+            withStyle(SpanStyle(color = Color(0xFF1E293B), fontWeight = FontWeight.SemiBold)) {
+                append(value)
+            }
+        },
+        fontSize = 13.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+@Composable
+private fun ReceiptStatusPill(status: String) {
+    val (bg, fg, label) = when (status.uppercase()) {
+        "PENDING" -> Triple(Color(0xFFFEF3C7), Color(0xFFB45309), "Chờ duyệt")
+        "APPROVED" -> Triple(Color(0xFFDCFCE7), Color(0xFF15803D), "Đã duyệt")
+        "REJECTED" -> Triple(Color(0xFFFEE2E2), Color(0xFFB91C1C), "Từ chối")
+        else -> Triple(Color(0xFFF1F5F9), Color(0xFF475569), status)
+    }
+    Surface(color = bg, shape = RoundedCornerShape(6.dp)) {
+        Text(
+            text = label,
+            color = fg,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
     }
 }
 

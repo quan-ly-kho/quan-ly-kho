@@ -32,7 +32,10 @@ namespace SupermarketAPI.Controllers.InventoryReceipts
             _codeGenerator = codeGenerator;
             _fcmService = fcmService;
         }
-
+        public class RejectReceiptRequest
+        {
+            public string RejectionReason { get; set; } = string.Empty;
+        }
         /// <summary>
         /// ST-3.01.4: Tạo phiếu nhập/xuất kho ở trạng thái PENDING (Chờ duyệt), chưa tác động tồn kho thực tế.
         /// </summary>
@@ -41,137 +44,187 @@ namespace SupermarketAPI.Controllers.InventoryReceipts
         // 1. Lấy danh sách phiếu nhập/xuất (mới nhất lên đầu)
         [HttpGet]
         [Authorize]
-        public async Task<IActionResult> GetReceipts()
+        public async Task<IActionResult> GetReceipts(
+      [FromQuery] string? receiptType,
+      [FromQuery] string? status,
+      [FromQuery] int? createdBy,
+      [FromQuery] string? search)
         {
-            var receipts = await _context.InventoryReceipts
+            var query = _context.InventoryReceipts
                 .AsNoTracking()
+                .AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(receiptType) && !receiptType.Equals("ALL", StringComparison.OrdinalIgnoreCase))
+            {
+                var type = receiptType.Trim().ToUpperInvariant();
+                query = query.Where(r => r.ReceiptType == type);
+            }
+
+            if (!string.IsNullOrWhiteSpace(status) && !status.Equals("ALL", StringComparison.OrdinalIgnoreCase))
+            {
+                var st = status.Trim().ToUpperInvariant();
+                query = query.Where(r => r.Status == st);
+            }
+
+            if (createdBy.HasValue && createdBy.Value > 0)
+            {
+                query = query.Where(r => r.CreatedBy == createdBy.Value);
+            }
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var kw = search.Trim();
+                query = query.Where(r =>
+                    r.ReceiptCode.Contains(kw) ||
+                    (r.Note != null && r.Note.Contains(kw)) ||
+                    (r.CreatedByNavigation != null && r.CreatedByNavigation.FullName.Contains(kw))
+                );
+            }
+
+            var receipts = await query
                 .OrderByDescending(r => r.CreatedAt)
                 .Select(r => new
                 {
                     id = r.Id,
                     receiptCode = r.ReceiptCode,
-                    receiptType = r.ReceiptType, // "INBOUND" | "OUTBOUND"
-                    status = r.Status,           // "PENDING" | "APPROVED" | "REJECTED"
+                    receiptType = r.ReceiptType,
+                    status = r.Status,
                     destinationLocation = r.DestinationLocation,
                     supplierName = r.Supplier != null ? r.Supplier.SupplierName : null,
                     note = r.Note,
+                    rejectionReason = r.RejectionReason,
                     totalItems = r.TotalItems,
                     totalQuantity = r.TotalQuantity,
+                    createdBy = r.CreatedBy,
                     createdByName = r.CreatedByNavigation != null
-                        ? r.CreatedByNavigation.FullName
+                        ? $"{r.CreatedByNavigation.FullName} ({r.CreatedByNavigation.Role})"
                         : $"User #{r.CreatedBy}",
                     createdAt = r.CreatedAt
                 })
                 .ToListAsync();
 
-            return Ok(ApiResponse<object>.SuccessResult(
-                receipts,
-                "Lấy danh sách phiếu kho thành công!",
-                200
-            ));
+            return Ok(ApiResponse<object>.SuccessResult(receipts, "Lấy danh sách phiếu thành công!", 200));
         }
 
         // 2. Duyệt phiếu (để khi bấm "✔ Duyệt phiếu" trên app cũng lưu xuống DB luôn)
         [HttpPatch("{id:long}/approve")]
         [Authorize]
+        // PUT: api/v1/receipts/{id}/approve
+        [HttpPut("{id:long}/approve")]
+        [Authorize(Roles = "ADMIN,MANAGER,Admin,Manager,Quản lý")] // ST-3.04.4: Chỉ Quản lý được phép duyệt
         public async Task<IActionResult> ApproveReceipt(long id)
         {
-            var receipt = await _context.InventoryReceipts
-                .Include(r => r.ReceiptDetails)
-                .FirstOrDefaultAsync(r => r.Id == id);
-
-            if (receipt == null)
-            {
-                return NotFound(ApiResponse<object>.ErrorResult("Không tìm thấy phiếu kho!", null, 404));
-            }
-
-            if (!string.Equals(receipt.Status, "PENDING", StringComparison.OrdinalIgnoreCase))
-            {
-                return BadRequest(ApiResponse<object>.ErrorResult("Chỉ có thể duyệt phiếu đang ở trạng thái PENDING!", null, 400));
-            }
-
             var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
                            ?? User.FindFirst("userId")?.Value;
-            int.TryParse(userIdClaim, out int approverId);
-
-            // Cập nhật tồn kho sản phẩm khi duyệt phiếu
-            var productIds = receipt.ReceiptDetails.Select(d => d.ProductId).Distinct().ToList();
-            var products = await _context.Products
-                .Where(p => productIds.Contains(p.ProductId))
-                .ToDictionaryAsync(p => p.ProductId);
-
-            bool isOutbound = string.Equals(receipt.ReceiptType, "OUTBOUND", StringComparison.OrdinalIgnoreCase);
-
-            foreach (var detail in receipt.ReceiptDetails)
+            if (!int.TryParse(userIdClaim, out int managerId) || managerId <= 0)
             {
-                if (!products.TryGetValue(detail.ProductId, out var prod))
-                {
-                    return BadRequest(ApiResponse<object>.ErrorResult($"Sản phẩm ID {detail.ProductId} không tồn tại!", null, 400));
-                }
-
-                if (isOutbound)
-                {
-                    if (prod.StockQuantity < detail.Quantity)
-                    {
-                        return BadRequest(ApiResponse<object>.ErrorResult(
-                            $"Sản phẩm '{prod.ProductName}' chỉ còn tồn {prod.StockQuantity}, không đủ xuất {detail.Quantity}!",
-                            null,
-                            400
-                        ));
-                    }
-                    prod.StockQuantity -= detail.Quantity;
-                }
-                else
-                {
-                    prod.StockQuantity += detail.Quantity;
-                }
+                return Unauthorized(ApiResponse<object>.ErrorResult("Không xác định được tài khoản Quản lý!", null, 401));
             }
 
-            var now = DateTime.Now;
-            receipt.Status = "APPROVED";
-            receipt.ApprovedBy = approverId > 0 ? approverId : null;
-            receipt.ApprovedAt = now;
-            receipt.UpdatedAt = now;
-
-            await _context.SaveChangesAsync();
-
-            // ST-4.03.3: Kiểm tra hàng cận tồn tối thiểu sau khi duyệt phiếu xuất và gửi FCM cho Quản lý
-            if (isOutbound)
+            // ST-3.04.2: Sử dụng DB Transaction đảm bảo toàn vẹn dữ liệu tồn kho
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            try
             {
-                var lowStockProducts = products.Values
-                    .Where(p => p.StockQuantity <= p.MinStockLevel)
-                    .ToList();
+                var receipt = await _context.InventoryReceipts
+                    .Include(r => r.ReceiptDetails)
+                    .FirstOrDefaultAsync(r => r.Id == id);
 
-                if (lowStockProducts.Count > 0)
+                if (receipt == null)
                 {
-                    var managerTokens = await _context.Users
-                        .AsNoTracking()
-                        .Where(u => u.Status
-                                 && !string.IsNullOrEmpty(u.FcmToken)
-                                 && (u.Role == "Admin"))
-                        .Select(u => u.FcmToken!)
-                        .ToListAsync();
+                    return NotFound(ApiResponse<object>.ErrorResult("Không tìm thấy phiếu kho!", null, 404));
+                }
 
-                    if (managerTokens.Count > 0 && _fcmService != null)
+                if (!string.Equals(receipt.Status, "PENDING", StringComparison.OrdinalIgnoreCase))
+                {
+                    return BadRequest(ApiResponse<object>.ErrorResult(
+                        $"Phiếu đang ở trạng thái '{receipt.Status}', không thể duyệt lại!", null, 400));
+                }
+
+                var productIds = receipt.ReceiptDetails.Select(d => d.ProductId).Distinct().ToList();
+                var products = await _context.Products
+                    .Where(p => productIds.Contains(p.ProductId))
+                    .ToDictionaryAsync(p => p.ProductId);
+
+                bool isOutbound = string.Equals(receipt.ReceiptType, "OUTBOUND", StringComparison.OrdinalIgnoreCase);
+
+                foreach (var detail in receipt.ReceiptDetails)
+                {
+                    if (!products.TryGetValue(detail.ProductId, out var prod))
                     {
-                        foreach (var p in lowStockProducts)
+                        await transaction.RollbackAsync();
+                        return BadRequest(ApiResponse<object>.ErrorResult(
+                            $"Sản phẩm '{detail.ProductName}' (ID: {detail.ProductId}) không còn tồn tại!", null, 400));
+                    }
+
+                    if (isOutbound)
+                    {
+                        if (prod.StockQuantity < detail.Quantity)
                         {
-                            await _fcmService.SendLowStockAlertAsync(
-                                managerTokens,
-                                p.ProductId,
-                                p.ProductName,
-                                p.Sku,
-                                p.StockQuantity,
-                                p.MinStockLevel
-                            );
+                            await transaction.RollbackAsync();
+                            return BadRequest(ApiResponse<object>.ErrorResult(
+                                $"Không đủ tồn kho để xuất '{prod.ProductName}' (Tồn hiện tại: {prod.StockQuantity}, Yêu cầu: {detail.Quantity})!",
+                                null, 400));
+                        }
+                        prod.StockQuantity -= detail.Quantity;
+                    }
+                    else
+                    {
+                        prod.StockQuantity += detail.Quantity;
+                    }
+                }
+
+                var now = DateTime.Now;
+                receipt.Status = "APPROVED";
+                receipt.ApprovedBy = managerId;
+                receipt.ApprovedAt = now;
+                receipt.UpdatedAt = now;
+
+                await _context.SaveChangesAsync();
+
+                // ST-4.03.3: Kiểm tra hàng cận tồn tối thiểu sau khi duyệt phiếu xuất và gửi FCM cho Quản lý
+                if (isOutbound)
+                {
+                    var lowStockProducts = products.Values
+                        .Where(p => p.StockQuantity <= p.MinStockLevel)
+                        .ToList();
+
+                    if (lowStockProducts.Count > 0)
+                    {
+                        var managerTokens = await _context.Users
+                            .AsNoTracking()
+                            .Where(u => u.Status
+                                     && !string.IsNullOrEmpty(u.FcmToken)
+                                     && (u.Role == "Admin"))
+                            .Select(u => u.FcmToken!)
+                            .ToListAsync();
+
+                        if (managerTokens.Count > 0 && _fcmService != null)
+                        {
+                            foreach (var p in lowStockProducts)
+                            {
+                                await _fcmService.SendLowStockAlertAsync(
+                                    managerTokens,
+                                    p.ProductId,
+                                    p.ProductName,
+                                    p.Sku,
+                                    p.StockQuantity,
+                                    p.MinStockLevel
+                                );
+                            }
                         }
                     }
                 }
+
+                await transaction.CommitAsync();
+
+                return Ok(ApiResponse<object>.SuccessResult(null, $"Đã duyệt phiếu {receipt.ReceiptCode} và cập nhật tồn kho!", 200));
             }
-
-            return Ok(ApiResponse<object>.SuccessResult(null, $"Đã duyệt phiếu #{receipt.ReceiptCode} thành công!", 200));
+            catch (Exception ex)
+            {
+                await transaction.RollbackAsync();
+                return StatusCode(500, ApiResponse<object>.ErrorResult($"Lỗi hệ thống khi duyệt phiếu: {ex.Message}", null, 500));
+            }
         }
-
 
         [HttpGet("next-code")]
         public async Task<IActionResult> GetNextReceiptCode([FromQuery] string receiptType)
@@ -558,6 +611,101 @@ namespace SupermarketAPI.Controllers.InventoryReceipts
                 "Tạo phiếu xuất kho thành công! Phiếu đang ở trạng thái Chờ duyệt.",
                 201
             ));
+        }
+
+        // ST-3.04.6: Xem chi tiết phiếu trước khi duyệt
+        
+        // GET: api/v1/receipts/{id} — Lấy đầy đủ thông tin phiếu và danh sách mặt hàng chờ duyệt
+        [HttpGet("{id:long}")]
+        [Authorize]
+        public async Task<IActionResult> GetReceiptDetail(long id)
+        {
+            var receipt = await _context.InventoryReceipts
+                .AsNoTracking()
+                .Where(r => r.Id == id)
+                .Select(r => new
+                {
+                    id = r.Id,
+                    receiptCode = r.ReceiptCode,
+                    receiptType = r.ReceiptType,
+                    status = r.Status,
+                    destinationLocation = r.DestinationLocation,
+                    supplierName = r.Supplier != null ? r.Supplier.SupplierName : null,
+                    note = r.Note,
+                    rejectionReason = r.RejectionReason,
+                    totalItems = r.TotalItems,
+                    totalQuantity = r.TotalQuantity,
+                    createdByName = r.CreatedByNavigation != null
+                        ? $"{r.CreatedByNavigation.FullName} ({r.CreatedByNavigation.Role})"
+                        : $"User #{r.CreatedBy}",
+                    approvedByName = r.ApprovedByNavigation != null ? r.ApprovedByNavigation.FullName : null,
+                    approvedAt = r.ApprovedAt,
+                    createdAt = r.CreatedAt,
+                    details = r.ReceiptDetails.Select(d => new
+                    {
+                        id = d.Id,
+                        productId = d.ProductId,
+                        sku = d.Sku,
+                        productName = d.ProductName,
+                        unit = d.Product != null ? d.Product.Unit : "Cái",
+                        quantity = d.Quantity,
+                        unitPrice = d.UnitPrice,
+                        expiryDate = d.ExpiryDate,
+                        availableStock = d.Product != null ? d.Product.StockQuantity : d.AvailableStock
+                    }).ToList()
+                })
+                .FirstOrDefaultAsync();
+
+            if (receipt == null)
+            {
+                return NotFound(ApiResponse<object>.ErrorResult("Không tìm thấy phiếu kho!", null, 404));
+            }
+
+            return Ok(ApiResponse<object>.SuccessResult(receipt, "Lấy chi tiết phiếu thành công!", 200));
+        }
+
+        // ST-3.04.3: Từ chối phiếu nhập/xuất kho
+        // PUT: api/v1/inventory-receipts/{id}/reject
+        [HttpPut("{id:long}/reject")]
+        [Authorize(Roles = "ADMIN,MANAGER,Admin,Manager,Quản lý")]
+        public async Task<IActionResult> RejectReceipt(long id, [FromBody] RejectReceiptRequest request)
+        {
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                           ?? User.FindFirst("userId")?.Value;
+            if (!int.TryParse(userIdClaim, out int managerId) || managerId <= 0)
+            {
+                return Unauthorized(ApiResponse<object>.ErrorResult("Không xác định được tài khoản Quản lý!", null, 401));
+            }
+
+            if (string.IsNullOrWhiteSpace(request?.RejectionReason))
+            {
+                return BadRequest(ApiResponse<object>.ErrorResult("Vui lòng nhập lý do từ chối phiếu!", null, 400));
+            }
+
+            var receipt = await _context.InventoryReceipts
+                .FirstOrDefaultAsync(r => r.Id == id);
+
+            if (receipt == null)
+            {
+                return NotFound(ApiResponse<object>.ErrorResult("Không tìm thấy phiếu kho!", null, 404));
+            }
+
+            if (!string.Equals(receipt.Status, "PENDING", StringComparison.OrdinalIgnoreCase))
+            {
+                return BadRequest(ApiResponse<object>.ErrorResult(
+                    $"Phiếu đang ở trạng thái '{receipt.Status}', không thể từ chối!", null, 400));
+            }
+
+            var now = DateTime.Now;
+            receipt.Status = "REJECTED";
+            receipt.RejectionReason = request.RejectionReason.Trim();
+            receipt.ApprovedBy = managerId;
+            receipt.ApprovedAt = now;
+            receipt.UpdatedAt = now;
+
+            await _context.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.SuccessResult(null, $"Đã từ chối phiếu {receipt.ReceiptCode}!", 200));
         }
     }
 }
