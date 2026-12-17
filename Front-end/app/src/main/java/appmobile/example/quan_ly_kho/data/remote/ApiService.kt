@@ -12,7 +12,9 @@ import appmobile.example.quan_ly_kho.data.model.product.ProductResponse
 import appmobile.example.quan_ly_kho.data.model.product.UpdateMinStockRequest
 import appmobile.example.quan_ly_kho.data.model.receipt.CreateInventoryReceiptRequest
 import appmobile.example.quan_ly_kho.data.model.receipt.InventoryReceiptResponse
+import appmobile.example.quan_ly_kho.data.model.receipt.ReceiptDetailResponseDto
 import appmobile.example.quan_ly_kho.data.model.receipt.ReceiptListItemDto
+import appmobile.example.quan_ly_kho.data.model.receipt.RejectReceiptRequest
 import appmobile.example.quan_ly_kho.data.model.statistics.ChartStatisticsResponse
 import appmobile.example.quan_ly_kho.data.model.statistics.TopExportedResponse
 import appmobile.example.quan_ly_kho.data.model.statistics.OldestStockResponse
@@ -180,10 +182,26 @@ interface ApiService {
         @Path("id") sessionId: Int
     ): Response<StocktakeActionResponse>
 
-    @GET("api/v1/inventory-receipts")
-    suspend fun getInventoryReceipts(): Response<ApiResponse<List<ReceiptListItemDto>>>
+
     // Duyệt phiếu nhập/xuất kho
-    @PATCH("api/v1/inventory-receipts/{id}/approve")
+
+    // Lấy danh sách phiếu nhập/xuất kho có bộ lọc (ST-3.04.1)
+    @GET("api/v1/inventory-receipts")
+    suspend fun getInventoryReceipts(
+        @Query("receiptType") receiptType: String? = null,
+        @Query("status") status: String? = null,
+        @Query("createdBy") createdBy: Int? = null,
+        @Query("search") search: String? = null
+    ): Response<ApiResponse<List<ReceiptListItemDto>>>
+
+    // Xem chi tiết phiếu duyệt (ST-3.04.6)
+    @GET("api/v1/inventory-receipts/{id}")
+    suspend fun getReceiptDetail(
+        @Path("id") id: Long
+    ): Response<ApiResponse<ReceiptDetailResponseDto>>
+
+    // Đồng ý duyệt phiếu (ST-3.04.2)
+    @PUT("api/v1/inventory-receipts/{id}/approve")
     suspend fun approveInventoryReceipt(
         @Path("id") id: Long
     ): Response<ApiResponse<Any>>
@@ -192,6 +210,13 @@ interface ApiService {
     @POST("api/v1/users/fcm-token")
     suspend fun updateFcmToken(
         @Body request: appmobile.example.quan_ly_kho.data.model.UpdateFcmTokenRequest
+    ): Response<ApiResponse<Any>>
+
+    // Từ chối phiếu (ST-3.04.3)
+    @PUT("api/v1/inventory-receipts/{id}/reject")
+    suspend fun rejectInventoryReceipt(
+        @Path("id") id: Long,
+        @Body request: RejectReceiptRequest
     ): Response<ApiResponse<Any>>
 }
 

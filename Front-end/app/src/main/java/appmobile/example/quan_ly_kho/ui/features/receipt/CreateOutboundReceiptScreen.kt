@@ -36,7 +36,7 @@ import appmobile.example.quan_ly_kho.ui.features.product.ContinuousBarcodeScanne
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateOutboundReceiptScreen(
-    creatorDisplayName: String = "Nhân viên kho (Nhân viên)",
+    creatorDisplayName: String = "",
     onBackClick: () -> Unit,
     onSwitchToInboundClick: () -> Unit = {},
     onCreateSuccess: (CreatedOutboundInfo) -> Unit = {},
