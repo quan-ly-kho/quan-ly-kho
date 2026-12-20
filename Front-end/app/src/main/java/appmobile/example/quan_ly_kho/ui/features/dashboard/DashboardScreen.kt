@@ -662,6 +662,37 @@ private fun AdminDashboardContent(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
+                if (chartData.size > 7) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "←",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = androidx.compose.ui.graphics.Color(0xFF5485C5)
+                        )
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Text(
+                            text = "Vuốt ngang để xem các ngày trong tháng",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Text(
+                            text = "→",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = androidx.compose.ui.graphics.Color(0xFF5485C5)
+                        )
+                    }
+                }
 
                 if (uiState.chart == null) {
                     Text(
@@ -687,14 +718,26 @@ private fun AdminDashboardContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
+                            .then(
+                                if (chartData.size > 7) {
+                                    Modifier.horizontalScroll(rememberScrollState())
+                                } else {
+                                    Modifier
+                                }
+                            )
                     ) {
                         AndroidView(
                             modifier = Modifier
-                                .width(
-                                    (chartData.size * 56)
-                                        .coerceAtLeast(360)
-                                        .dp
+                                .then(
+                                    if (chartData.size <= 7) {
+                                        Modifier.fillMaxWidth()
+                                    } else {
+                                        Modifier.width(
+                                            (chartData.size * 56)
+                                                .coerceAtLeast(360)
+                                                .dp
+                                        )
+                                    }
                                 )
                                 .height(270.dp),
 
