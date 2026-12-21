@@ -355,23 +355,8 @@ class CreateInboundReceiptViewModel(
         _uiState.value = CreateInboundUiState.Idle
     }
 
-    private fun isValidExpiryDate(value: String): Boolean {
-        if (!Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(value)) return false
-        val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
-            isLenient = false
-        }
-        val position = ParsePosition(0)
-        val parsedDate = formatter.parse(value, position) ?: return false
-        if (position.index != value.length) return false
-
-        val today = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.time
-        return !parsedDate.before(today)
-    }
+    private fun isValidExpiryDate(value: String): Boolean =
+        validateExpiryDateInput(value) == null
 
     fun resetScanStatus() {
         _scanStatus.value = ContinuousScanStatus.Idle
@@ -412,4 +397,38 @@ class CreateInboundReceiptViewModel(
             }
         }
     }
+}
+
+/**
+ * Kiểm tra định dạng hạn sử dụng ngay khi người dùng nhập.
+ * Trả về thông báo lỗi nếu không hợp lệ, hoặc `null` nếu hợp lệ (hoặc để trống).
+ */
+internal fun validateExpiryDateInput(value: String): String? {
+    val trimmed = value.trim()
+    if (trimmed.isEmpty()) return null
+
+    if (!Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(trimmed)) {
+        return "Sai định dạng! Vui lòng nhập YYYY-MM-DD (VD: 2027-12-31)"
+    }
+
+    val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
+        isLenient = false
+    }
+    val position = ParsePosition(0)
+    val parsedDate = formatter.parse(trimmed, position)
+    if (parsedDate == null || position.index != trimmed.length) {
+        return "Ngày không tồn tại! Vui lòng kiểm tra lại tháng/ngày."
+    }
+
+    val today = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.time
+    if (parsedDate.before(today)) {
+        return "Hạn sử dụng không được là ngày đã qua!"
+    }
+
+    return null
 }

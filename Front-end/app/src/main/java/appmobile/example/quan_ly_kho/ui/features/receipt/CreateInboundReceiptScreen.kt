@@ -1,6 +1,7 @@
 package appmobile.example.quan_ly_kho.ui.features.receipt
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -89,6 +91,7 @@ fun CreateInboundReceiptScreen(
     val availableProducts by viewModel.availableProducts.collectAsState()
     val isLoadingOptions by viewModel.isLoadingOptions.collectAsState()
     val selectedSupplier by viewModel.selectedSupplier.collectAsState()
+    val destinationLocation by viewModel.destinationLocation.collectAsState()
     val note by viewModel.note.collectAsState()
     val receiptCodes by viewModel.receiptCodes.collectAsState()
     val selectedItems by viewModel.selectedItems.collectAsState()
@@ -98,6 +101,26 @@ fun CreateInboundReceiptScreen(
     var showBarcodeScanner by remember { mutableStateOf(false) }
     var showManualAddDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<InboundReceiptItemState?>(null) }
+    var showExitConfirmDialog by remember { mutableStateOf(false) }
+
+    val hasUnsavedChanges = selectedSupplier != null ||
+            destinationLocation.isNotBlank() ||
+            note.isNotBlank() ||
+            selectedItems.isNotEmpty()
+
+    val handleExitAttempt: () -> Unit = {
+        if (hasUnsavedChanges) {
+            showExitConfirmDialog = true
+        } else {
+            viewModel.resetForm()
+            onBackClick()
+        }
+    }
+
+    // Chặn nút Back cứng và thao tác vuốt lùi khi form đã có dữ liệu thay đổi
+    BackHandler(enabled = hasUnsavedChanges) {
+        showExitConfirmDialog = true
+    }
 
     // Bảng màu đồng bộ với CreateOutboundReceiptScreen & Figma
     val screenBg = Color(0xFFF4F6F9)
@@ -190,6 +213,70 @@ fun CreateInboundReceiptScreen(
         )
     }
 
+    // Dialog xác nhận thoát khi có dữ liệu chưa lưu (TC-23)
+    if (showExitConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showExitConfirmDialog = false },
+            icon = {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(Color(0xFFFEF3C7), shape = CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "!",
+                        color = Color(0xFFD97706),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 24.sp
+                    )
+                }
+            },
+            title = {
+                Text(
+                    text = "Bạn có dữ liệu chưa lưu. Bạn có chắc chắn muốn thoát?",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
+                    textAlign = TextAlign.Center,
+                    color = Color(0xFF1E293B)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showExitConfirmDialog = false
+                        viewModel.resetForm()
+                        onBackClick()
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFD97706),
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text(
+                        text = "Thoát",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showExitConfirmDialog = false }
+                ) {
+                    Text(
+                        text = "Ở lại",
+                        color = Color(0xFF64748B),
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(16.dp)
+        )
+    }
+
     Scaffold(
         containerColor = screenBg,
         topBar = {
@@ -202,7 +289,7 @@ fun CreateInboundReceiptScreen(
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = handleExitAttempt) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = "Quay lại",
@@ -233,7 +320,7 @@ fun CreateInboundReceiptScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Button(
-                        onClick = onBackClick,
+                        onClick = handleExitAttempt,
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp),
@@ -788,6 +875,7 @@ private fun ManualAddInboundProductDialog(
     var qtyText by remember { mutableStateOf("1") }
     var priceText by remember { mutableStateOf("") }
     var expiryText by remember { mutableStateOf("") }
+    val expiryError = remember(expiryText) { validateExpiryDateInput(expiryText) }
 
     val filteredProducts = remember(products, searchQuery) {
         if (searchQuery.isBlank()) products
@@ -897,6 +985,12 @@ private fun ManualAddInboundProductDialog(
                         onValueChange = { expiryText = it },
                         label = { Text("Hạn sử dụng (YYYY-MM-DD)") },
                         placeholder = { Text("Ví dụ: 2027-12-31") },
+                        isError = expiryError != null,
+                        supportingText = {
+                            if (expiryError != null) {
+                                Text(text = expiryError)
+                            }
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -905,11 +999,12 @@ private fun ManualAddInboundProductDialog(
         },
         confirmButton = {
             if (selectedProduct != null) {
+                val qty = qtyText.toIntOrNull() ?: 0
+                val price = priceText.toDoubleOrNull() ?: 0.0
                 Button(
+                    enabled = qty > 0 && price > 0.0 && expiryError == null,
                     onClick = {
-                        val qty = qtyText.toIntOrNull() ?: 0
-                        val price = priceText.toDoubleOrNull() ?: 0.0
-                        if (qty > 0 && price > 0.0) {
+                        if (qty > 0 && price > 0.0 && expiryError == null) {
                             onConfirmAdd(
                                 selectedProduct!!,
                                 qty,
@@ -945,6 +1040,7 @@ private fun EditInboundItemDialog(
         mutableStateOf(if (item.unitPrice > 0) item.unitPrice.toLong().toString() else "")
     }
     var expiryText by remember { mutableStateOf(item.expiryDate.orEmpty()) }
+    val expiryError = remember(expiryText) { validateExpiryDateInput(expiryText) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -970,16 +1066,23 @@ private fun EditInboundItemDialog(
                     onValueChange = { expiryText = it },
                     label = { Text("Hạn sử dụng (YYYY-MM-DD)") },
                     placeholder = { Text("Ví dụ: 2027-12-31") },
+                    isError = expiryError != null,
+                    supportingText = {
+                        if (expiryError != null) {
+                            Text(text = expiryError)
+                        }
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
+            val price = priceText.toDoubleOrNull() ?: 0.0
             Button(
+                enabled = price > 0 && expiryError == null,
                 onClick = {
-                    val price = priceText.toDoubleOrNull() ?: 0.0
-                    if (price > 0) {
+                    if (price > 0 && expiryError == null) {
                         onSave(price, expiryText.trim().ifBlank { null })
                     }
                 }
