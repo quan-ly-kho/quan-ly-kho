@@ -86,7 +86,7 @@ fun CreateOutboundReceiptScreen(
             is OutboundReceiptUiState.Success -> {
                 Toast.makeText(context, state.message, Toast.LENGTH_LONG).show()
                 val info = state.createdInfo
-                viewModel.resetState()
+                viewModel.resetForm()
                 onCreateSuccess(info)
             }
             is OutboundReceiptUiState.Error -> {
