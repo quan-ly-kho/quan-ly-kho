@@ -129,7 +129,7 @@ namespace SupermarketAPI.Tests.Epic3
             Assert.NotNull(apiResponse.Data);
             Assert.StartsWith("PX-", apiResponse.Data!.ReceiptCode);
             Assert.Equal("OUTBOUND", apiResponse.Data.ReceiptType);
-            Assert.Equal("Pending", apiResponse.Data.Status);
+            Assert.Equal("PENDING", apiResponse.Data.Status);
             Assert.Equal("Quầy kệ A1-A3", apiResponse.Data.DestinationLocation);
             Assert.Equal("Xuất bổ sung cuối tuần", apiResponse.Data.Note);
             Assert.Equal(2, apiResponse.Data.CreatedBy);
